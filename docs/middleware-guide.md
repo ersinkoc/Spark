@@ -104,7 +104,7 @@ app.use(configurableMiddleware({
 Parse request bodies from various content types.
 
 ```javascript
-const bodyParser = require('@oxog/spark/middleware/body-parser');
+const { bodyParser } = require('@oxog/spark');
 
 app.use(bodyParser({
   limit: '10mb',
@@ -122,7 +122,7 @@ app.post('/api/users', (ctx) => {
 Handle Cross-Origin Resource Sharing.
 
 ```javascript
-const cors = require('@oxog/spark/middleware/cors');
+const { cors } = require('@oxog/spark');
 
 app.use(cors({
   origin: ['https://example.com', 'https://app.example.com'],
@@ -138,7 +138,7 @@ app.use(cors({
 Handle user sessions with auto-save functionality.
 
 ```javascript
-const session = require('@oxog/spark/middleware/session');
+const { session } = require('@oxog/spark');
 
 app.use(session({
   secret: 'your-secret-key',
@@ -166,7 +166,7 @@ app.get('/profile', (ctx) => {
 Limit request rates to prevent abuse.
 
 ```javascript
-const rateLimit = require('@oxog/spark/middleware/rate-limit');
+const { rateLimit } = require('@oxog/spark');
 
 app.use(rateLimit({
   max: 100,
@@ -183,7 +183,7 @@ app.use(rateLimit({
 Add security headers to responses.
 
 ```javascript
-const security = require('@oxog/spark/middleware/security');
+const { security } = require('@oxog/spark');
 
 app.use(security({
   contentSecurityPolicy: {
@@ -210,7 +210,7 @@ app.use(security({
 Compress responses to reduce bandwidth.
 
 ```javascript
-const compression = require('@oxog/spark/middleware/compression');
+const { compression } = require('@oxog/spark');
 
 app.use(compression({
   threshold: 1024,
@@ -226,7 +226,7 @@ app.use(compression({
 Serve static files with caching.
 
 ```javascript
-const staticFiles = require('@oxog/spark/middleware/static');
+const { static: staticFiles } = require('@oxog/spark');
 
 app.use('/public', staticFiles({
   root: './public',
@@ -243,7 +243,7 @@ app.use('/public', staticFiles({
 Log requests with customizable format.
 
 ```javascript
-const logger = require('@oxog/spark/middleware/logger');
+const { logger } = require('@oxog/spark');
 
 app.use(logger({
   format: ':method :url :status :response-time ms :res[content-length]',
@@ -256,7 +256,7 @@ app.use(logger({
 Monitor application health.
 
 ```javascript
-const health = require('@oxog/spark/middleware/health');
+const { healthCheck: health } = require('@oxog/spark');
 
 app.use('/health', health({
   path: '/health',
@@ -293,7 +293,7 @@ function conditionalMiddleware(condition, middleware) {
 
 app.use(conditionalMiddleware(
   (ctx) => ctx.path.startsWith('/api'),
-  require('@oxog/spark/middleware/rate-limit')({ max: 100 })
+  require('@oxog/spark').rateLimit({ max: 100 })
 ));
 ```
 
@@ -324,8 +324,8 @@ function compose(...middlewares) {
 }
 
 const authMiddleware = compose(
-  require('@oxog/spark/middleware/session')({ secret: 'secret' }),
-  require('@oxog/spark/middleware/rate-limit')({ max: 10 }),
+  require('@oxog/spark').session({ secret: 'secret' }),
+  require('@oxog/spark').rateLimit({ max: 10 }),
   function requireAuth(ctx, next) {
     if (!ctx.session.userId) {
       return ctx.status(401).json({ error: 'Authentication required' });
@@ -345,12 +345,12 @@ const { Router } = require('@oxog/spark');
 const api = new Router();
 
 // Router-level middleware
-api.use(require('@oxog/spark/middleware/body-parser')());
-api.use(require('@oxog/spark/middleware/cors')());
+api.use(require('@oxog/spark').bodyParser());
+api.use(require('@oxog/spark').cors());
 
 // Route-specific middleware
 api.get('/users', 
-  require('@oxog/spark/middleware/rate-limit')({ max: 50 }),
+  require('@oxog/spark').rateLimit({ max: 50 }),
   (ctx) => ctx.json({ users: [] })
 );
 
@@ -446,17 +446,17 @@ Order middleware by frequency of use and performance impact:
 
 ```javascript
 // Fast middleware first
-app.use(require('@oxog/spark/middleware/compression')());
-app.use(require('@oxog/spark/middleware/security')());
+app.use(require('@oxog/spark').compression());
+app.use(require('@oxog/spark').security());
 
 // Session middleware (moderate performance impact)
-app.use(require('@oxog/spark/middleware/session')({ secret: 'secret' }));
+app.use(require('@oxog/spark').session({ secret: 'secret' }));
 
 // Body parser (potentially slow for large payloads)
-app.use(require('@oxog/spark/middleware/body-parser')({ limit: '1mb' }));
+app.use(require('@oxog/spark').bodyParser({ limit: '1mb' }));
 
 // Rate limiting (may involve external storage)
-app.use(require('@oxog/spark/middleware/rate-limit')({ max: 100 }));
+app.use(require('@oxog/spark').rateLimit({ max: 100 }));
 ```
 
 ### Caching in Middleware

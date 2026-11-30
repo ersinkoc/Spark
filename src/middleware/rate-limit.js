@@ -15,26 +15,23 @@ class MemoryStore {
 
   async incr(key, windowMs) {
     const now = Date.now();
-    const resetTime = this.resetTimes.get(key) || now;
+    const resetTime = this.resetTimes.get(key);
 
-    // SECURITY: Enforce maximum key limit with LRU eviction
     if (!this.store.has(key) && this.store.size >= this.maxKeys) {
       this._evictOldest();
     }
 
-    // Track access time for LRU
     this.lastAccessTimes.set(key, now);
 
-    if (now > resetTime) {
+    // Start a new window for unknown keys and expired windows
+    if (resetTime === undefined || now >= resetTime || !this.store.has(key)) {
       this.store.set(key, 1);
       this.resetTimes.set(key, now + windowMs);
       return { totalHits: 1, resetTime: now + windowMs };
     }
 
-    const current = this.store.get(key) || 0;
-    const newCount = current + 1;
+    const newCount = this.store.get(key) + 1;
     this.store.set(key, newCount);
-
     return { totalHits: newCount, resetTime };
   }
 
@@ -119,6 +116,10 @@ function rateLimit(options = {}) {
   }
 
   const middleware = async (ctx, next) => {
+    if (typeof opts.skip === 'function' && await opts.skip(ctx)) {
+      return next();
+    }
+
     const key = opts.keyGenerator(ctx);
     const { totalHits, resetTime } = await opts.store.incr(key, opts.windowMs);
 
@@ -139,7 +140,7 @@ function rateLimit(options = {}) {
         opts.onLimitReached(ctx, opts);
       }
       
-      return opts.handler(ctx, opts);
+      return opts.handler(ctx, opts, resetTime);
     }
 
     if (opts.skipFailedRequests && ctx.statusCode >= 400) {
@@ -168,8 +169,9 @@ function defaultKeyGenerator(ctx) {
   return ctx.ip();
 }
 
-function defaultHandler(ctx, opts) {
-  ctx.set('Retry-After', Math.round(opts.windowMs / 1000));
+function defaultHandler(ctx, opts, resetTime) {
+  const retryAfterMs = resetTime ? resetTime - Date.now() : opts.windowMs;
+  ctx.set('Retry-After', Math.max(1, Math.ceil(retryAfterMs / 1000)));
   ctx.status(opts.statusCode).json({
     error: 'Too Many Requests',
     message: opts.message

@@ -19,7 +19,9 @@ function cache(options = {}) {
     maxAge = 3600,
     key = defaultKeyGenerator,
     condition = defaultCondition,
-    store = new Map()
+    // Bounded by default: an unbounded Map keyed by URL lets clients exhaust
+    // memory with unique query strings.
+    store = new MemoryCacheStore(options.maxEntries || 1000)
   } = options;
 
   return async function cacheMiddleware(ctx, next) {
@@ -33,51 +35,45 @@ function cache(options = {}) {
       return next();
     }
 
-    // Generate cache key
     const cacheKey = key(ctx);
-    
-    // Check if cached response exists
     const cached = store.get(cacheKey);
-    if (cached && cached.expires > Date.now()) {
-      // Serve from cache
-      ctx.status(cached.status);
 
-      // Set cached headers individually
+    if (cached && cached.expires > Date.now()) {
+      ctx.status(cached.status);
       for (const [name, value] of Object.entries(cached.headers)) {
         ctx.set(name, value);
       }
-
       ctx.set('X-Cache', 'HIT');
       ctx.set('Age', Math.floor((Date.now() - cached.created) / 1000));
+      ctx.send(cached.body);
+      return undefined;
+    }
 
-      // BUG FIX: Actually send the cached response (was just setting ctx.body without sending)
-      if (typeof cached.body === 'string' || Buffer.isBuffer(cached.body)) {
-        ctx.send(cached.body);
-      } else {
-        ctx.json(cached.body);
+    // Capture what the handler sends (ctx.body holds the request body)
+    const originalSend = ctx.send;
+    ctx.send = function(body) {
+      if (!ctx.responded && ctx.statusCode >= 200 && ctx.statusCode < 300 &&
+          (typeof body === 'string' || Buffer.isBuffer(body)) &&
+          !ctx.getHeader('set-cookie') && !/no-store|private/i.test(String(ctx.getHeader('cache-control') || ''))) {
+        ctx.set('Cache-Control', `public, max-age=${maxAge}`);
+        ctx.set('X-Cache', 'MISS');
+        store.set(cacheKey, {
+          status: ctx.statusCode,
+          body,
+          headers: filterHeaders(ctx.responseHeaders),
+          created: Date.now(),
+          expires: Date.now() + (maxAge * 1000)
+        });
       }
-      return;
+      return originalSend.call(this, body);
+    };
+
+    try {
+      await next();
+    } finally {
+      ctx.send = originalSend;
     }
-
-    // Not in cache, proceed with request
-    await next();
-
-    // Store response in cache if successful
-    if (ctx.statusCode >= 200 && ctx.statusCode < 300 && ctx.body) {
-      const cacheEntry = {
-        status: ctx.statusCode,
-        body: ctx.body,
-        headers: filterHeaders(ctx.responseHeaders),
-        created: Date.now(),
-        expires: Date.now() + (maxAge * 1000)
-      };
-
-      store.set(cacheKey, cacheEntry);
-
-      // Set cache headers
-      ctx.set('Cache-Control', `public, max-age=${maxAge}`);
-      ctx.set('X-Cache', 'MISS');
-    }
+    return undefined;
   };
 }
 

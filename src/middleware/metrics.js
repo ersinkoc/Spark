@@ -1,5 +1,8 @@
 'use strict';
 
+/** @constant {number} Maximum distinct paths tracked in requests.byPath */
+const MAX_TRACKED_PATHS = 1000;
+
 /**
  * Metrics collection middleware for performance monitoring
  */
@@ -73,7 +76,12 @@ class MetricsCollector {
     
     // By path (sanitized)
     const sanitizedPath = this.sanitizePath(path);
-    this.metrics.requests.byPath[sanitizedPath] = (this.metrics.requests.byPath[sanitizedPath] || 0) + 1;
+    const byPath = this.metrics.requests.byPath;
+    // Cap distinct paths so random URLs (scanners, 404 probes) cannot grow memory without bound
+    const pathKey = sanitizedPath in byPath || Object.keys(byPath).length < MAX_TRACKED_PATHS
+      ? sanitizedPath
+      : '(other)';
+    byPath[pathKey] = (byPath[pathKey] || 0) + 1;
     
     // Response time
     this.metrics.responseTime.total += duration;

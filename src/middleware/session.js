@@ -4,6 +4,9 @@ const crypto = require('crypto');
 const { EventEmitter } = require('events');
 
 const DEFAULT_MAX_AGE = 24 * 60 * 60 * 1000; // 24 hours
+
+/** @constant {number} Largest delay setTimeout accepts (~24.8 days) */
+const MAX_TIMER_DELAY = 2147483647;
 // Default secret removed for security - must be provided by user
 
 class MemoryStore extends EventEmitter {
@@ -14,21 +17,52 @@ class MemoryStore extends EventEmitter {
   }
 
   async get(sessionId) {
-    const session = this.sessions.get(sessionId);
-    return session ? JSON.parse(session) : null;
+    const entry = this.sessions.get(sessionId);
+    if (!entry) {
+      return null;
+    }
+    if (entry.expires <= Date.now()) {
+      await this.destroy(sessionId);
+      return null;
+    }
+    return JSON.parse(entry.data);
   }
 
   async set(sessionId, session, maxAge) {
-    this.sessions.set(sessionId, JSON.stringify(session));
-    
+    const ttl = Number.isFinite(maxAge) && maxAge > 0 ? maxAge : DEFAULT_MAX_AGE;
+    this.sessions.set(sessionId, { data: JSON.stringify(session), expires: Date.now() + ttl });
+    this.scheduleExpiry(sessionId, ttl);
+  }
+
+  /**
+   * Schedule removal of an expired session. Timers are unref'd so they never
+   * keep the process alive, and are capped at the largest delay setTimeout
+   * supports (longer sessions are re-checked when the timer fires).
+   *
+   * @param {string} sessionId - Session ID
+   * @param {number} ttl - Time to live in milliseconds
+   * @private
+   */
+  scheduleExpiry(sessionId, ttl) {
     if (this.timers.has(sessionId)) {
       clearTimeout(this.timers.get(sessionId));
     }
-    
     const timer = setTimeout(() => {
-      this.destroy(sessionId);
-    }, maxAge);
-    
+      this.timers.delete(sessionId);
+      const entry = this.sessions.get(sessionId);
+      if (!entry) {
+        return;
+      }
+      const remaining = entry.expires - Date.now();
+      if (remaining > 0) {
+        this.scheduleExpiry(sessionId, remaining);
+      } else {
+        this.destroy(sessionId);
+      }
+    }, Math.min(ttl, MAX_TIMER_DELAY));
+    if (timer.unref) {
+      timer.unref();
+    }
     this.timers.set(sessionId, timer);
   }
 
@@ -49,8 +83,11 @@ class MemoryStore extends EventEmitter {
 
   async all() {
     const sessions = {};
-    for (const [sessionId, sessionData] of this.sessions) {
-      sessions[sessionId] = JSON.parse(sessionData);
+    const now = Date.now();
+    for (const [sessionId, entry] of this.sessions) {
+      if (entry.expires > now) {
+        sessions[sessionId] = JSON.parse(entry.data);
+      }
     }
     return sessions;
   }
@@ -70,6 +107,7 @@ class MemoryStore extends EventEmitter {
 
 function session(options = {}) {
   const opts = {
+    ...options,
     key: options.key || 'connect.sid',
     secret: options.secret || throwMissingSecretError(),
     store: options.store || new MemoryStore(),
@@ -84,8 +122,7 @@ function session(options = {}) {
     genid: options.genid || generateSessionId,
     rolling: options.rolling || false,
     resave: options.resave || false,
-    saveUninitialized: options.saveUninitialized || false,
-    ...options
+    saveUninitialized: options.saveUninitialized || false
   };
 
   return async (ctx, next) => {
@@ -125,27 +162,41 @@ function session(options = {}) {
     // Store original response methods
     const originalSend = ctx.send;
     const originalJson = ctx.json;
-    
-    // Track if session needs to be saved
     ctx._sessionSaveNeeded = false;
     ctx._sessionSaved = false;
-    
-    // BUG FIX: Override send methods to save session before response
-    // CRITICAL: Must await session save to prevent data loss
-    ctx.send = async function(data) {
-      if (!ctx.responded && !ctx._sessionSaved) {
-        await saveSession(ctx, opts);  // Use async version
-        ctx._sessionSaved = true;
+
+    // Persist the session before the response goes out. A store failure
+    // becomes a 500 response instead of an unhandled rejection.
+    const saveBeforeResponse = async () => {
+      if (ctx.responded || ctx._sessionSaved) {
+        return true;
       }
-      return originalSend.call(ctx, data);
+      ctx._sessionSaved = true;
+      try {
+        await saveSession(ctx, opts);
+        return true;
+      } catch (error) {
+        if (ctx.app && typeof ctx.app.handleError === 'function') {
+          await ctx.app.handleError(error, ctx);
+        } else {
+          originalJson.call(ctx.status(500), { status: 500, error: 'Internal Server Error' });
+        }
+        return false;
+      }
+    };
+
+    ctx.send = async function(data) {
+      if (await saveBeforeResponse()) {
+        return originalSend.call(ctx, data);
+      }
+      return ctx;
     };
 
     ctx.json = async function(data) {
-      if (!ctx.responded && !ctx._sessionSaved) {
-        await saveSession(ctx, opts);  // Use async version
-        ctx._sessionSaved = true;
+      if (await saveBeforeResponse()) {
+        return originalJson.call(ctx, data);
       }
-      return originalJson.call(ctx, data);
+      return ctx;
     };
 
     await next();
@@ -203,7 +254,7 @@ function createSessionProxy(session, options) {
           // BUG FIX: Take snapshot inside try block to ensure consistent state
           const sessionData = {};
           for (const key in session) {
-            if (session.hasOwnProperty(key)) {
+            if (Object.prototype.hasOwnProperty.call(session, key)) {
               sessionData[key] = session[key];
             }
           }
@@ -230,6 +281,9 @@ function createSessionProxy(session, options) {
         }
       }
     }, 10); // 10ms debounce
+    if (saveTimeout.unref) {
+      saveTimeout.unref();
+    }
   };
 
   const proxy = new Proxy(session, {
@@ -343,7 +397,7 @@ async function saveSession(ctx, opts) {
   }
 
   if (session.destroyed) {
-    ctx.clearCookie(opts.key);
+    ctx.clearCookie(opts.key, { path: opts.cookie.path, domain: opts.cookie.domain });
     return;
   }
 
@@ -354,7 +408,7 @@ async function saveSession(ctx, opts) {
   if (shouldSave) {
     const sessionData = {};
     for (const key in session) {
-      if (session.hasOwnProperty(key)) {
+      if (Object.prototype.hasOwnProperty.call(session, key)) {
         sessionData[key] = session[key];
       }
     }
@@ -365,47 +419,6 @@ async function saveSession(ctx, opts) {
     ctx.setCookie(opts.key, signedId, opts.cookie);
   } else if (opts.rolling) {
     await opts.store.touch(session.id, session, opts.cookie.maxAge);
-    
-    const signedId = signCookie(session.id, opts.secret);
-    ctx.setCookie(opts.key, signedId, opts.cookie);
-  }
-}
-
-function saveSessionSync(ctx, opts) {
-  const session = ctx.session;
-  
-  if (!session) {
-    return;
-  }
-
-  if (ctx.responded) {
-    return;
-  }
-
-  if (session.destroyed) {
-    ctx.clearCookie(opts.key);
-    return;
-  }
-
-  const shouldSave = session.modified || 
-                     (opts.resave && !session.isNew) ||
-                     (opts.saveUninitialized && session.isNew);
-
-  if (shouldSave) {
-    const sessionData = {};
-    for (const key in session) {
-      if (session.hasOwnProperty(key)) {
-        sessionData[key] = session[key];
-      }
-    }
-    
-    // Save session asynchronously but don't wait
-    opts.store.set(session.id, sessionData, opts.cookie.maxAge);
-    
-    const signedId = signCookie(session.id, opts.secret);
-    ctx.setCookie(opts.key, signedId, opts.cookie);
-  } else if (opts.rolling) {
-    opts.store.touch(session.id, session, opts.cookie.maxAge);
     
     const signedId = signCookie(session.id, opts.secret);
     ctx.setCookie(opts.key, signedId, opts.cookie);
@@ -504,7 +517,7 @@ class FileStore extends EventEmitter {
     }
     
     // Remove any path separators and special characters
-    const sanitizedId = sessionId.replace(/[\/\\:*?"<>|]/g, '');
+    const sanitizedId = sessionId.replace(/[/\\:*?"<>|]/g, '');
     
     if (!sanitizedId || sanitizedId !== sessionId) {
       throw new Error('Invalid session ID format');

@@ -1,6 +1,14 @@
 'use strict';
 
+/**
+ * @fileoverview Route: the handlers registered for one path, per HTTP method
+ * @since 1.0.0
+ */
+
 class Route {
+  /**
+   * @param {string} path - Route path pattern
+   */
   constructor(path) {
     this.path = path;
     this.stack = [];
@@ -42,76 +50,94 @@ class Route {
     return this;
   }
 
+  /**
+   * Register handlers for every HTTP method.
+   *
+   * @param {...Function} handlers - Route handlers
+   * @returns {Route}
+   */
   all(...handlers) {
-    const methods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
-    handlers.forEach(handler => {
-      methods.forEach(method => {
-        this.add(method, handler);
-      });
-    });
+    handlers.forEach(handler => this.add(null, handler));
     return this;
   }
 
+  /**
+   * Register a handler.
+   *
+   * @param {string|null} method - Upper-case HTTP method, or null for all methods
+   * @param {Function} handler - Route handler
+   * @returns {Route}
+   */
   add(method, handler) {
     if (typeof handler !== 'function') {
       throw new Error('Handler must be a function');
     }
 
-    if (!this.methods[method]) {
+    if (method === null) {
+      this.methods._all = true;
+    } else {
       this.methods[method] = true;
     }
 
-    const layer = {
+    this.stack.push({
       method,
       handler,
       name: handler.name || '<anonymous>'
-    };
-
-    this.stack.push(layer);
+    });
     return this;
   }
 
+  /**
+   * Whether the route has handlers for the method. HEAD falls back to GET.
+   *
+   * @param {string} method - HTTP method
+   * @returns {boolean}
+   */
   handles_method(method) {
     if (this.methods._all) {
       return true;
     }
-
-    // Methods are stored in uppercase, so convert to uppercase
     const name = method.toUpperCase();
-
     if (name === 'HEAD' && !this.methods.HEAD) {
-      return this.methods.GET;
+      return Boolean(this.methods.GET);
     }
-
     return Boolean(this.methods[name]);
   }
 
+  /**
+   * Run the handlers registered for the request method.
+   *
+   * @param {Context} ctx - Request context
+   * @param {Function} done - Called with an error, or to continue past this route
+   * @returns {Promise<void>}
+   */
   async dispatch(ctx, done) {
-    let layerIndex = 0;
-    
+    const requestMethod = ctx.method.toUpperCase();
+    // HEAD is answered by GET handlers unless HEAD handlers exist; Node omits
+    // the body of HEAD responses.
+    const method = requestMethod === 'HEAD' && !this.methods.HEAD ? 'GET' : requestMethod;
+    let index = 0;
+
     const next = async (error) => {
       if (error) {
         return done(error);
       }
 
-      if (layerIndex >= this.stack.length) {
-        return done();
-      }
-
-      const layer = this.stack[layerIndex++];
-      
-      if (layer.method && layer.method !== ctx.method) {
-        return next();
-      }
-
-      try {
-        const result = layer.handler(ctx, next);
-        if (result && typeof result.then === 'function') {
-          await result;
+      while (index < this.stack.length) {
+        const layer = this.stack[index++];
+        if (layer.method !== null && layer.method !== method) {
+          continue;
         }
-      } catch (err) {
-        return next(err);
+
+        try {
+          await layer.handler(ctx, next);
+        } catch (err) {
+          return done(err);
+        }
+        return undefined;
       }
+
+      return done();
     };
 
     await next();

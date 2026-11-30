@@ -135,7 +135,7 @@ async function performHealthChecks(opts) {
   // Disk check
   if (opts.checks.disk) {
     try {
-      const stats = await stat(process.cwd());
+      await stat(process.cwd());
       checks.push({
         name: 'disk',
         status: 'healthy',
@@ -154,18 +154,19 @@ async function performHealthChecks(opts) {
   // Custom checks
   for (const customCheck of opts.checks.custom) {
     try {
+      let timer;
       const result = await Promise.race([
-        customCheck.check(),
-        new Promise((_, reject) => 
-          setTimeout(() => reject(new Error('Health check timeout')), opts.timeout)
-        )
-      ]);
+        Promise.resolve().then(() => customCheck.check()),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Health check timeout')), opts.timeout);
+        })
+      ]).finally(() => clearTimeout(timer));
       
       checks.push({
+        ...(result && typeof result === 'object' ? result : {}),
         name: customCheck.name,
-        status: result.status || 'healthy',
-        value: result.value || 'ok',
-        ...result
+        status: (result && result.status) || 'healthy',
+        value: (result && result.value) || 'ok'
       });
     } catch (error) {
       checks.push({

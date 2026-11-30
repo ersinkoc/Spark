@@ -54,7 +54,7 @@ function createMiddleware(app) {
         if (options.users) {
           // Get the expected password (or dummy if user doesn't exist)
           const expectedPassword = options.users[username] || dummyPassword;
-          const userExists = options.users.hasOwnProperty(username);
+          const userExists = Object.prototype.hasOwnProperty.call(options.users, username);
 
           try {
             // SECURITY: Always perform timing-safe comparison, even for non-existent users
@@ -146,8 +146,6 @@ function createMiddleware(app) {
     
     compose: (...middlewares) => {
       return async (ctx, next) => {
-        let index = 0;
-        
         const dispatch = async (i) => {
           if (i >= middlewares.length) {
             return next();

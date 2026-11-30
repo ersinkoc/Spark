@@ -41,7 +41,6 @@ tmp/
 temp/
 .tmp/
 
-# Package manager files
-package-lock.json
+# Package manager files (package-lock.json is committed)
 yarn.lock
 pnpm-lock.yaml

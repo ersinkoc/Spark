@@ -102,7 +102,8 @@ function setContentSecurityPolicy(ctx, options) {
   const policy = typeof options === 'object' ? { ...defaultPolicy, ...options } : defaultPolicy;
   
   const policyString = Object.keys(policy)
-    .map(key => `${key} ${policy[key].join(' ')}`)
+    .filter(key => policy[key] !== false && policy[key] !== null && policy[key] !== undefined)
+    .map(key => `${key} ${[].concat(policy[key]).join(' ')}`.trim())
     .join('; ');
 
   ctx.set('Content-Security-Policy', policyString);
@@ -126,7 +127,7 @@ function setFrameguard(ctx, options) {
       }
 
       // Validate domain format (basic check for valid hostname)
-      const domainRegex = /^[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?)*$/i;
+      const domainRegex = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
       if (!domainRegex.test(options.domain) && !options.domain.startsWith('http://') && !options.domain.startsWith('https://')) {
         throw new Error('Invalid domain format');
       }
@@ -165,36 +166,64 @@ function setReferrerPolicy(ctx, options) {
   ctx.set('Referrer-Policy', policy);
 }
 
+/**
+ * CSRF protection middleware.
+ *
+ * Every client gets its own random CSRF secret: it is kept in the session
+ * (`ctx.session[sessionKey]`) when a session middleware runs first, otherwise
+ * in an HttpOnly, SameSite=Strict cookie (`cookieName`, default `_csrf`).
+ * Tokens are `salt + HMAC(secret option, salt + client secret)`, so a token
+ * issued to one client is useless for another, and a token cannot be forged
+ * without the server secret.
+ *
+ * State-changing requests (methods not in `ignoreMethods`) must send a token in
+ * the `x-csrf-token` header (`headerName`) or the `_csrf` body field
+ * (`bodyName`); cookies are never accepted as the token because browsers
+ * attach them to cross-site requests. Get a token for the current client with
+ * `ctx.csrfToken()` (or `csrfToken(ctx)`).
+ *
+ * @param {Object} options - Options
+ * @param {string} options.secret - Server secret (required)
+ * @param {string} [options.cookieName='_csrf'] - Cookie holding the client secret when there is no session
+ * @param {Object} [options.cookieOptions] - Extra options for that cookie (e.g. { secure: true })
+ * @param {string} [options.headerName='x-csrf-token'] - Request header carrying the token
+ * @param {string} [options.bodyName='_csrf'] - Body field carrying the token
+ * @param {string} [options.sessionKey='csrfSecret'] - Session key holding the client secret
+ * @param {string[]} [options.ignoreMethods=['GET','HEAD','OPTIONS']] - Methods that skip verification
+ * @returns {Function} Middleware
+ */
 function csrf(options = {}) {
   const opts = {
+    ...options,
     secret: options.secret || throwMissingCsrfSecretError(),
-    cookie: options.cookie !== false,
     cookieName: options.cookieName || '_csrf',
-    headerName: options.headerName || 'x-csrf-token',
+    headerName: (options.headerName || 'x-csrf-token').toLowerCase(),
     bodyName: options.bodyName || '_csrf',
-    value: options.value,
     sessionKey: options.sessionKey || 'csrfSecret',
-    ignoreMethods: options.ignoreMethods || ['GET', 'HEAD', 'OPTIONS'],
-    ...options
+    ignoreMethods: (options.ignoreMethods || ['GET', 'HEAD', 'OPTIONS']).map(m => m.toUpperCase())
   };
 
   return async (ctx, next) => {
+    const clientSecret = getClientSecret(ctx, opts);
+
+    ctx.csrfToken = () => generateToken(clientSecret, opts.secret);
+    ctx.state.csrfToken = ctx.csrfToken;
+
     if (opts.ignoreMethods.includes(ctx.method)) {
       return next();
     }
 
-    const secret = getSecret(ctx, opts);
     const token = getTokenFromRequest(ctx, opts);
-    
+
     if (!token) {
       return ctx.status(403).json({ error: 'CSRF token missing' });
     }
 
-    if (!verifyToken(token, secret)) {
+    if (!verifyToken(token, clientSecret, opts.secret)) {
       return ctx.status(403).json({ error: 'Invalid CSRF token' });
     }
 
-    await next();
+    return next();
   };
 }
 
@@ -202,78 +231,104 @@ function generateSecret() {
   return crypto.randomBytes(32).toString('hex');
 }
 
-function generateToken(secret) {
-  try {
-    const salt = crypto.randomBytes(8).toString('hex');
-    const hash = crypto.createHash('sha256').update(salt + secret).digest('hex');
-    return salt + hash;
-  } catch (error) {
-    // SECURITY: Catch crypto errors (e.g., insufficient entropy)
-    throw new Error('Failed to generate CSRF token: ' + error.message);
-  }
-}
-
-function verifyToken(token, secret) {
-  if (!token || typeof token !== 'string') {
-    return false;
-  }
-
-  // Token format: 16 char salt + 64 char hash = 80 chars total
-  if (token.length !== 80) {
-    return false;
-  }
-
-  try {
-    const salt = token.slice(0, 16);
-    const hash = token.slice(16);
-    const expected = crypto.createHash('sha256').update(salt + secret).digest('hex');
-
-    // SECURITY: timingSafeEqual requires equal-length buffers
-    // Both hash and expected are 64 hex chars (32 bytes when converted)
-    const hashBuffer = Buffer.from(hash, 'hex');
-    const expectedBuffer = Buffer.from(expected, 'hex');
-
-    // Verify buffers are same length before comparison
-    if (hashBuffer.length !== expectedBuffer.length) {
-      return false;
+/**
+ * Return the client's CSRF secret, creating it when missing.
+ *
+ * @private
+ */
+function getClientSecret(ctx, opts) {
+  if (ctx.session) {
+    if (typeof ctx.session[opts.sessionKey] !== 'string' || !ctx.session[opts.sessionKey]) {
+      ctx.session[opts.sessionKey] = generateSecret();
     }
-
-    return crypto.timingSafeEqual(hashBuffer, expectedBuffer);
-  } catch (error) {
-    // SECURITY: Catch any crypto errors (invalid hex, etc.)
-    return false;
-  }
-}
-
-function getSecret(ctx, opts) {
-  if (ctx.session && ctx.session[opts.sessionKey]) {
     return ctx.session[opts.sessionKey];
   }
 
-  const secret = opts.secret || generateSecret();
-  
-  if (ctx.session) {
-    ctx.session[opts.sessionKey] = secret;
+  const existing = ctx.cookies && ctx.cookies[opts.cookieName];
+  if (typeof existing === 'string' && /^[a-f0-9]{64}$/.test(existing)) {
+    return existing;
   }
 
+  const secret = generateSecret();
+  ctx.setCookie(opts.cookieName, secret, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'Strict',
+    ...(opts.cookieOptions || {})
+  });
   return secret;
 }
 
-function getTokenFromRequest(ctx, opts) {
-  return ctx.get(opts.headerName) || 
-         (ctx.body && ctx.body[opts.bodyName]) || 
-         (ctx.cookies && ctx.cookies[opts.cookieName]);
+function tokenDigest(salt, clientSecret, serverSecret) {
+  return crypto.createHmac('sha256', String(serverSecret)).update(`${salt}.${clientSecret}`).digest('hex');
 }
 
-function csrfToken(ctx, options = {}) {
-  const opts = {
-    secret: options.secret || generateSecret(),
-    sessionKey: options.sessionKey || 'csrfSecret',
-    ...options
-  };
+/**
+ * Create a CSRF token bound to a client secret.
+ *
+ * @param {string} clientSecret - Per-client secret
+ * @param {string} [serverSecret] - Server secret (defaults to the client secret)
+ * @returns {string} Token (80 hex characters)
+ */
+function generateToken(clientSecret, serverSecret = clientSecret) {
+  const salt = crypto.randomBytes(8).toString('hex');
+  return salt + tokenDigest(salt, clientSecret, serverSecret);
+}
 
-  const secret = getSecret(ctx, opts);
-  return generateToken(secret);
+/**
+ * Verify a CSRF token in constant time.
+ *
+ * @param {string} token - Token from the request
+ * @param {string} clientSecret - Per-client secret
+ * @param {string} [serverSecret] - Server secret (defaults to the client secret)
+ * @returns {boolean}
+ */
+function verifyToken(token, clientSecret, serverSecret = clientSecret) {
+  if (!token || typeof token !== 'string' || !/^[a-f0-9]{80}$/.test(token) || !clientSecret) {
+    return false;
+  }
+
+  const salt = token.slice(0, 16);
+  const hashBuffer = Buffer.from(token.slice(16), 'hex');
+  const expectedBuffer = Buffer.from(tokenDigest(salt, clientSecret, serverSecret), 'hex');
+
+  return hashBuffer.length === expectedBuffer.length && crypto.timingSafeEqual(hashBuffer, expectedBuffer);
+}
+
+function getTokenFromRequest(ctx, opts) {
+  const header = ctx.get(opts.headerName);
+  if (typeof header === 'string' && header) {
+    return header;
+  }
+  const body = ctx.body;
+  if (body && typeof body === 'object' && typeof body[opts.bodyName] === 'string') {
+    return body[opts.bodyName];
+  }
+  return null;
+}
+
+/**
+ * Create a CSRF token for the current client.
+ *
+ * Inside a request handled by the csrf() middleware this is the same as
+ * `ctx.csrfToken()`.
+ *
+ * @param {Context} ctx - Request context
+ * @param {Object} [options={}] - Must include `secret` (and `sessionKey` /
+ *   `cookieName` if customised) when csrf() has not run for this request
+ * @returns {string} Token
+ */
+function csrfToken(ctx, options = {}) {
+  if (typeof ctx.csrfToken === 'function') {
+    return ctx.csrfToken();
+  }
+  const opts = {
+    ...options,
+    secret: options.secret || throwMissingCsrfSecretError(),
+    cookieName: options.cookieName || '_csrf',
+    sessionKey: options.sessionKey || 'csrfSecret'
+  };
+  return generateToken(getClientSecret(ctx, opts), opts.secret);
 }
 
 function xssProtection(options = {}) {
@@ -326,7 +381,13 @@ function escapeJsonValues(obj) {
   if (obj && typeof obj === 'object') {
     const escaped = {};
     for (const [key, value] of Object.entries(obj)) {
-      escaped[key] = escapeJsonValues(value);
+      // defineProperty keeps an own "__proto__" key from replacing the prototype
+      Object.defineProperty(escaped, key, {
+        value: escapeJsonValues(value),
+        enumerable: true,
+        writable: true,
+        configurable: true
+      });
     }
     return escaped;
   }
@@ -334,6 +395,19 @@ function escapeJsonValues(obj) {
   return obj;
 }
 
+/**
+ * Reject requests whose Content-Length exceeds a limit (413).
+ *
+ * Only the declared Content-Length is checked; chunked bodies have none, so
+ * use bodyParser's `limit` (which counts the bytes actually received) to cap
+ * those.
+ *
+ * @param {Object} [options={}] - Options
+ * @param {number} [options.limit=1048576] - Maximum Content-Length in bytes
+ * @param {string} [options.message] - Message in the error response
+ * @param {number} [options.statusCode=413] - Status code
+ * @returns {Function} Middleware
+ */
 function requestSizeLimit(options = {}) {
   const opts = {
     limit: options.limit || 1024 * 1024, // 1MB

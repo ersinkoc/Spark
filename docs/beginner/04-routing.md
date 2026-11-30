@@ -305,7 +305,7 @@ module.exports = router;
 **server.js:**
 ```javascript
 const { Spark } = require('@oxog/spark');
-const bodyParser = require('@oxog/spark/middleware/body-parser');
+const { bodyParser } = require('@oxog/spark');
 
 const app = new Spark();
 

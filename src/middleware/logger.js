@@ -1,6 +1,5 @@
 'use strict';
 
-const util = require('util');
 const { EventEmitter } = require('events');
 
 const DEFAULT_FORMAT = ':method :url :status :response-time ms';
@@ -25,8 +24,10 @@ class Logger extends EventEmitter {
       return format(tokens, ctx);
     }
 
-    return format.replace(/:(\w+)/g, (match, token) => {
-      return tokens[token] || '-';
+    // Token names may contain hyphens (:response-time, :content-length)
+    return format.replace(/:([a-zA-Z][\w-]*\w)/g, (match, token) => {
+      const value = tokens[token];
+      return value === undefined || value === null || value === '' ? '-' : String(value);
     });
   }
 
@@ -36,7 +37,7 @@ class Logger extends EventEmitter {
     }
 
     const responseTime = Date.now() - start;
-    const contentLength = length || ctx.get('content-length') || '-';
+    const contentLength = length || (ctx.res && ctx.res.getHeader && ctx.res.getHeader('content-length')) || ctx.getHeader('content-length') || '-';
 
     const tokens = {
       method: ctx.method,

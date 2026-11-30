@@ -1,40 +1,39 @@
 {
   "name": "@oxog/spark",
-  "version": "1.1.2",
-  "description": "Ultra-fast, zero-dependency Node.js web framework with security hardening, memory leak protection, and enhanced error handling",
+  "version": "1.2.0",
+  "description": "Zero-dependency Node.js web framework with routing, middleware, body parsing, sessions, CORS, CSRF, rate limiting and security headers",
   "main": "src/index.js",
   "types": "types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "require": "./src/index.js",
+      "import": "./src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src/",
+    "types/",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
   "engines": {
     "node": ">=14.0.0"
   },
   "scripts": {
-    "test": "node tests/run-all-tests.js",
-    "test:integration": "node test-integration.js",
-    "test:unit": "node tests/unit/run.js",
-    "test:performance": "node tests/performance/run.js",
-    "test:security": "node tests/security/run.js",
-    "test:coverage": "node scripts/test-coverage.js",
-    "build": "node scripts/build.js",
-    "build:minify": "node scripts/minify.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "lint": "eslint src tests scripts eslint.config.js vitest.config.mjs --max-warnings=0",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "build": "node -e \"require('./src/index.js')\"",
+    "test:package": "node scripts/check-package.mjs",
+    "check": "npm run lint && npm run typecheck && npm run test:coverage",
+    "prepublishOnly": "npm run check && npm run build && npm run test:package",
     "benchmark": "node benchmarks/run.js",
-    "benchmark:express": "node benchmarks/vs-express.js",
-    "benchmark:fastify": "node benchmarks/vs-fastify.js",
-    "benchmark:koa": "node benchmarks/vs-koa.js",
     "dev": "node examples/basic-api/server.js",
-    "lint": "node scripts/lint.js",
-    "format:check": "node scripts/format-check.js",
-    "docs": "node scripts/generate-docs.js",
-    "docs:validate": "node scripts/validate-docs.js",
-    "docs:build": "node scripts/build-docs.js",
-    "docs:test": "node tests/docs-examples/run-all-tests.js",
-    "examples:test": "node scripts/test-examples.js",
-    "validate:all": "node validation/run-all-validations.js",
-    "validate:core": "node validation/core-functionality.js",
-    "validate:features": "node validation/features/checklist.js",
-    "validate:build": "node scripts/validate-build.js",
-    "validate:package": "node scripts/validate-package.js",
-    "status": "node scripts/production-summary.js",
-    "prepublishOnly": "node scripts/final-validation.js",
     "start": "node examples/basic-api/server.js"
   },
   "keywords": [
@@ -61,29 +60,24 @@
     "path-traversal-protection",
     "header-injection-protection"
   ],
-  "author": "Ersin Koç",
+  "author": "Ersin Ko\u00e7",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ersinkoc/spark.git"
+    "url": "git+https://github.com/ersinkoc/Spark.git"
   },
   "bugs": {
-    "url": "https://github.com/ersinkoc/spark/issues"
+    "url": "https://github.com/ersinkoc/Spark/issues"
   },
-  "homepage": "https://github.com/ersinkoc/spark#readme",
-  "files": [
-    "src/",
-    "types/",
-    "dist/",
-    "README.md",
-    "LICENSE",
-    "CHANGELOG.md"
-  ],
-  "exports": {
-    ".": {
-      "import": "./src/index.js",
-      "require": "./src/index.js"
-    },
-    "./package.json": "./package.json"
+  "homepage": "https://github.com/ersinkoc/Spark#readme",
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^20.19.43",
+    "@vitest/coverage-v8": "^3.2.7",
+    "eslint": "^9.39.5",
+    "globals": "^15.15.0",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
   }
 }

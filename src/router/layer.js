@@ -1,6 +1,137 @@
 'use strict';
 
+/**
+ * @fileoverview Layer: one middleware or route entry in a Router stack
+ * @since 1.0.0
+ */
+
+const PARAM_PLACEHOLDER = '\x00PARAM\x00';
+const WILDCARD_PLACEHOLDER = '\x00WILD\x00';
+
+/**
+ * Compile a path pattern into a regular expression.
+ *
+ * Supported syntax: named parameters (`/users/:id`) and wildcards (`/files/*`,
+ * captured as `wild`). All other characters match literally.
+ *
+ * @param {string|RegExp|Array<string|RegExp>} path - Path pattern
+ * @param {Object} [options={}] - Matching options
+ * @param {boolean} [options.sensitive=false] - Case-sensitive matching
+ * @param {boolean} [options.strict=false] - Trailing slash is significant
+ * @param {boolean} [options.end=true] - Match the whole path (routes) or a
+ *   prefix ending at a segment boundary (middleware)
+ * @returns {{regexp: RegExp, keys: Array<{name: string, optional: boolean}>}}
+ */
+function pathToRegExp(path, options = {}) {
+  const { sensitive = false, strict = false, end = true } = options;
+  const flags = sensitive ? '' : 'i';
+
+  if (path instanceof RegExp) {
+    return { regexp: path, keys: [] };
+  }
+
+  if (Array.isArray(path)) {
+    const compiled = path.map(p => pathToRegExp(p, options));
+    return {
+      regexp: new RegExp(`(?:${compiled.map(r => r.regexp.source).join('|')})`, flags),
+      keys: compiled.reduce((keys, r) => keys.concat(r.keys), [])
+    };
+  }
+
+  const keys = [];
+  let pattern = String(path).replace(/\\\//g, '/');
+
+  // A trailing slash is optional unless the router is strict; middleware
+  // prefixes always ignore it ('/api/' mounts like '/api').
+  if ((!strict || !end) && pattern.length > 1 && pattern.endsWith('/')) {
+    pattern = pattern.slice(0, -1);
+  }
+  if (!end && pattern === '/') {
+    pattern = '';
+  }
+
+  // Protect parameters and wildcards, escape everything else, then restore.
+  pattern = pattern.replace(/:([^(/\\]+)/g, `${PARAM_PLACEHOLDER}$1`);
+  pattern = pattern.replace(/\*([^(/\\]*)/g, `${WILDCARD_PLACEHOLDER}$1`);
+  pattern = pattern.replace(/([.+?^${}()|[\]\\])/g, '\\$1');
+  pattern = pattern.replace(new RegExp(`${PARAM_PLACEHOLDER.replace(/\x00/g, '\\x00')}([^(/\\\\]+)`, 'g'), (match, key) => {
+    keys.push({ name: key, optional: false });
+    return '([^/]+)';
+  });
+  pattern = pattern.replace(new RegExp(`${WILDCARD_PLACEHOLDER.replace(/\x00/g, '\\x00')}([^(/\\\\]*)`, 'g'), (match, key) => {
+    keys.push({ name: key || 'wild', optional: false });
+    return '(.*)';
+  });
+
+  if (end) {
+    pattern += strict ? '$' : '/?$';
+  } else {
+    // Prefix match must end at a segment boundary: '/api' matches '/api/x',
+    // never '/apiary'.
+    pattern += '(?=/|$)';
+  }
+
+  return {
+    regexp: new RegExp(`^${pattern}`, flags),
+    keys
+  };
+}
+
+/**
+ * Decode a captured path parameter.
+ *
+ * @param {string} value - Raw (percent-encoded) value
+ * @returns {string} Decoded value
+ * @throws {Error} 400 error when the value is not valid percent-encoding
+ * @private
+ */
+function decodeParam(value) {
+  if (typeof value !== 'string' || value.length === 0) {
+    return value;
+  }
+  try {
+    return decodeURIComponent(value);
+  } catch (error) {
+    const err = new Error(`Failed to decode param '${value}'`);
+    err.status = 400;
+    err.code = 'INVALID_URL_ENCODING';
+    throw err;
+  }
+}
+
+/**
+ * Match a path against a compiled pattern.
+ *
+ * @param {string} path - Request path
+ * @param {RegExp} regexp - Compiled pattern
+ * @param {Array<{name: string}>} keys - Parameter keys
+ * @returns {false|{path: string, params: Object}} Match result
+ */
+function matchPath(path, regexp, keys) {
+  const match = regexp.exec(path);
+  if (!match) {
+    return false;
+  }
+
+  const params = {};
+  for (let i = 1; i < match.length && i - 1 < keys.length; i++) {
+    const key = keys[i - 1];
+    const value = match[i];
+    if (key && key.name && value !== undefined) {
+      params[key.name] = decodeParam(value);
+    }
+  }
+
+  return { path: match[0], params };
+}
+
 class Layer {
+  /**
+   * @param {string|RegExp} path - Path pattern
+   * @param {Object} options - Matching options (see pathToRegExp)
+   * @param {Function} handler - Middleware or route dispatcher
+   * @param {Router} [router=null] - Owning router
+   */
   constructor(path, options, handler, router = null) {
     this.path = path;
     this.handler = handler;
@@ -9,144 +140,60 @@ class Layer {
     this.route = null;
     this.method = null;
     this.router = router;
-    
-    // Use router's pathToRegExp if available, otherwise create a default regex
-    if (router && router.pathToRegExp) {
-      this.regexp = router.pathToRegExp(path, options);
-    } else {
-      // Fallback to default regex creation without circular dependency
-      this.regexp = this.createDefaultRegex(path, options);
-    }
+    this.regexp = pathToRegExp(path, options);
     this.keys = this.regexp.keys;
   }
-  
+
+  /**
+   * Compile a pattern (kept for backwards compatibility).
+   *
+   * @param {string|RegExp} path - Path pattern
+   * @param {Object} [options={}] - Matching options
+   * @returns {{regexp: RegExp, keys: Array}} Compiled pattern
+   */
   createDefaultRegex(path, options = {}) {
-    const { sensitive = false, strict = false, end = true } = options;
-    
-    if (path instanceof RegExp) {
-      return { regexp: path, keys: [] };
-    }
-
-    const keys = [];
-    let regexp = path;
-
-    // Escape forward slashes
-    regexp = regexp.replace(/\\\//g, '/');
-
-    // SECURITY FIX: Escape regex special characters before processing parameters
-    // This prevents route injection attacks where special regex chars in paths
-    // could match unintended routes (e.g., /admin.users matching /adminXusers)
-    // Temporarily replace : and * with placeholders to protect them
-    const PARAM_PLACEHOLDER = '\x00PARAM\x00';
-    const WILDCARD_PLACEHOLDER = '\x00WILD\x00';
-
-    // Temporarily replace parameters and wildcards with placeholders
-    regexp = regexp.replace(/:([^(/\\]+)/g, `${PARAM_PLACEHOLDER}$1`);
-    regexp = regexp.replace(/\*([^(/\\]*)/g, `${WILDCARD_PLACEHOLDER}$1`);
-
-    // Escape all regex special characters
-    regexp = regexp.replace(/([.+?^${}()|[\]\\])/g, '\\$1');
-
-    // Restore parameter markers and convert to regex groups
-    regexp = regexp.replace(new RegExp(`${PARAM_PLACEHOLDER.replace(/\x00/g, '\\x00')}([^(/\\\\]+)`, 'g'), (match, key) => {
-      keys.push({ name: key, optional: false });
-      return '([^/]+)';
-    });
-
-    // Restore wildcard markers and convert to regex groups
-    regexp = regexp.replace(new RegExp(`${WILDCARD_PLACEHOLDER.replace(/\x00/g, '\\x00')}([^(/\\\\]*)`, 'g'), (match, key) => {
-      keys.push({ name: key || 'wild', optional: false });
-      return '(.*)';
-    });
-
-    // Add end pattern
-    if (end) {
-      regexp += strict ? '' : '/?';
-    }
-
-    regexp += end ? '$' : '';
-
-    const flags = sensitive ? '' : 'i';
-    return {
-      regexp: new RegExp(`^${regexp}`, flags),
-      keys
-    };
+    return pathToRegExp(path, options);
   }
 
+  /**
+   * Match a request path.
+   *
+   * @param {string} path - Request path
+   * @returns {false|{path: string, params: Object}} Match result
+   * @throws {Error} 400 error for malformed percent-encoding in a parameter
+   */
   match(path) {
-    const match = this.regexp.regexp.exec(path);
-
-    if (!match) {
-      return false;
-    }
-
-    const params = {};
-
-    for (let i = 1; i < match.length; i++) {
-      const keyIndex = i - 1;
-
-      // SECURITY: Bounds check to prevent undefined access
-      if (keyIndex >= this.keys.length) {
-        console.warn(`Layer match: More capture groups (${match.length - 1}) than keys (${this.keys.length})`);
-        break;
-      }
-
-      const key = this.keys[keyIndex];
-      const value = match[i];
-
-      // Additional safety check
-      if (!key || !key.name) {
-        console.warn(`Layer match: Invalid key at index ${keyIndex}`);
-        continue;
-      }
-
-      if (value !== undefined) {
-        params[key.name] = decodeParam(value);
-      }
-    }
-
-    return {
-      path: match[0],
-      params
-    };
+    return matchPath(path, this.regexp.regexp, this.keys);
   }
 
+  /**
+   * Run the layer's handler.
+   *
+   * @param {Context} ctx - Request context
+   * @param {Function} next - Continue with the next layer
+   * @returns {Promise<void>}
+   */
   async handle(ctx, next) {
-    // BUG FIX: Properly detect and handle async functions
-    // Function.length doesn't indicate whether a function is async
-    // Instead, check if the result is a Promise and await it
-    const result = this.handler(ctx, next);
-
-    if (result && typeof result.then === 'function') {
-      return await result;
-    }
-
-    return result;
+    await this.handler(ctx, next);
   }
 
+  /**
+   * Whether this layer handles the HTTP method.
+   *
+   * @param {string} method - HTTP method
+   * @returns {boolean}
+   */
   handles_method(method) {
     if (this.method) {
       return this.method === method;
     }
-    
     if (this.route) {
       return this.route.handles_method(method);
     }
-    
     return true;
   }
 }
 
-function decodeParam(value) {
-  if (typeof value !== 'string' || value.length === 0) {
-    return value;
-  }
-
-  try {
-    return decodeURIComponent(value);
-  } catch (error) {
-    throw new Error(`Failed to decode param '${value}'`);
-  }
-}
-
 module.exports = Layer;
+module.exports.pathToRegExp = pathToRegExp;
+module.exports.matchPath = matchPath;

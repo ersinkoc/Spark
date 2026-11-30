@@ -117,28 +117,59 @@ Spark is designed for high performance with minimal overhead:
 
 ## 🔒 Security
 
-Spark includes built-in security features:
+Security features are middleware you register with `app.use()`; constructor
+options do not enable them.
 
-- CORS protection
-- CSRF protection  
-- Rate limiting
-- Security headers
-- Input validation
-- XSS protection
+```javascript
+const { Spark, security, cors, rateLimit, bodyParser, session, static: serveStatic } = require('@oxog/spark');
+
+const app = new Spark({ settings: { trustProxy: true } }); // behind a proxy
+app.use(security());                                    // CSP, HSTS, X-Frame-Options, nosniff, ...
+app.use(cors({ origin: ['https://app.example.com'] }));  // whitelist; sends Vary: Origin
+app.use(rateLimit({ max: 100, windowMs: 60000 }));      // 429 + Retry-After per client IP
+app.use(bodyParser({ limit: '1mb' }));                  // 413 above the limit, also for chunked/gzip bodies
+app.use(session({ secret: process.env.SESSION_SECRET }));
+app.use(security.csrf({ secret: process.env.CSRF_SECRET })); // per-client tokens
+app.use(serveStatic('./public'));                       // blocks ../, %2e%2e%2f, null bytes, dotfiles
+
+app.get('/form', (ctx) => ctx.json({ csrfToken: ctx.csrfToken() }));
+```
+
+What is enforced (each item is covered by tests that make real HTTP requests):
+
+- **Headers**: `ctx.set()` and cookies reject CR/LF/NUL, so handlers cannot be tricked into header injection
+- **Bodies**: size limits (Content-Length, chunked and decompressed), JSON depth limit, `__proto__` keys dropped
+- **CSRF**: tokens are bound to the client (session or an HttpOnly SameSite=Strict cookie) and only accepted from the `x-csrf-token` header or `_csrf` body field
+- **Redirects**: `ctx.redirect()` refuses other hosts (including `//host` and `/\host`) unless `settings.allowedRedirectDomains` lists them
+- **Errors**: 5xx messages and stack traces are only sent when `NODE_ENV=development`
+- **XSS**: `security.xssProtection()` escapes `ctx.html()` and JSON string values
+
+## 🔄 Streaming and Shutdown
+
+```javascript
+// Stream a response with backpressure (the source is destroyed if the client disconnects)
+app.get('/export', (ctx) => {
+  ctx.set('Content-Type', 'text/csv');
+  return ctx.stream(fs.createReadStream('export.csv'));
+});
+
+// Stop accepting connections, finish in-flight requests, close idle keep-alive
+// sockets, and destroy whatever is still open after `shutdownTimeout` ms (default 10000)
+await app.close();
+```
+
+While listening, the app closes gracefully on SIGTERM/SIGINT (`handleSignals: false`
+to opt out) and exits with code 1 after an uncaught exception
+(`exitOnUncaughtException: false` to opt out). These process listeners are removed by `close()`.
 
 ## 🧪 Testing
 
 ```bash
-# Run all tests
-npm test
-
-# Run specific test suites
-npm run test:unit
-npm run test:integration
-npm run test:examples
-
-# Run performance benchmarks
-npm run benchmark
+npm test               # test suite (real HTTP servers on ephemeral ports)
+npm run test:coverage  # with enforced coverage thresholds
+npm run check          # lint + typecheck + coverage
+npm run test:package   # pack, install and smoke-test the published archive
+npm run benchmark      # performance benchmark
 ```
 
 ## 📈 Examples
@@ -194,17 +225,19 @@ app.listen(3000);
 
 ### E-commerce API with Sessions
 ```javascript
-const { Spark, Router } = require('@oxog/spark');
+const { Spark, Router, bodyParser, session } = require('@oxog/spark');
 
 const app = new Spark();
 const api = new Router();
 
+app.use(bodyParser());
+
 // Session middleware with auto-save
-app.use(require('@oxog/spark/middleware/session')({
+app.use(session({
   secret: 'your-secret-key',
   saveUninitialized: true,
   cookie: {
-    maxAge: 24 * 60 * 60 * 1000, // 24 hours
+    maxAge: 24 * 60 * 60 * 1000, // 24 hours (milliseconds)
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production'
   }
@@ -244,7 +277,7 @@ MIT License - see the [LICENSE](LICENSE) file for details.
 
 - [Documentation](docs/)
 - [Examples](examples/)
-- [Issues](https://github.com/oxog/spark/issues)
+- [Issues](https://github.com/ersinkoc/Spark/issues)
 - [Changelog](CHANGELOG.md)
 
 ## 🌟 Support

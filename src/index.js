@@ -41,7 +41,7 @@ const { RegexValidator, SafeRegexCache } = require('./utils/regex-validator');
  * 
  * @example
  * // Basic usage
- * const { Spark } = require('spark-framework');
+ * const { Spark } = require('@oxog/spark');
  * 
  * const app = new Spark({
  *   port: 3000,
@@ -102,176 +102,79 @@ class Spark extends Application {
 // Export both Spark and App for backwards compatibility
 const App = Spark;
 
+const cache = require('./middleware/cache');
+
 /**
- * Main exports for the Spark Web Framework
- * 
- * @namespace SparkExports
- * @since 1.0.0
- * 
- * @example
- * // ES6 destructuring
- * const { Spark, Router, bodyParser } = require('spark-framework');
- * 
- * @example
- * // CommonJS
- * const Spark = require('spark-framework').Spark;
- * 
- * @example
- * // Access middleware
- * const { middleware } = require('spark-framework');
- * app.use(middleware.bodyParser.json());
+ * Middleware collection
+ * @namespace middleware
  */
-module.exports = {
-  /**
-   * Main Spark application class
-   * @type {typeof Spark}
-   */
-  Spark,
-  
-  /**
-   * Backwards compatibility alias for Spark
-   * @deprecated Use Spark instead
-   * @type {typeof Spark}
-   */
-  App, // Deprecated: Use Spark instead
-  
-  /**
-   * Base Application class
-   * @type {typeof Application}
-   */
-  Application,
-  
-  /**
-   * Router class for handling routes
-   * @type {typeof Router}
-   */
-  Router,
-  
-  /**
-   * Context class for request/response handling
-   * @type {typeof Context}
-   */
-  Context,
-  
-  /**
-   * Middleware collection
-   * @namespace middleware
-   * @property {Function} bodyParser - Body parsing middleware
-   * @property {Function} cors - CORS middleware
-   * @property {Function} compression - Response compression middleware
-   * @property {Function} static - Static file serving middleware
-   * @property {Function} session - Session management middleware
-   * @property {Function} rateLimit - Rate limiting middleware
-   * @property {Function} security - Security headers middleware
-   * @property {Function} healthCheck - Health check endpoint middleware
-   * @property {Function} metrics - Metrics collection middleware
-   * @property {Function} logger - Request logging middleware
-   */
-  middleware: {
-    bodyParser,
-    cors,
-    compression,
-    static: staticFiles,
-    session,
-    rateLimit,
-    security,
-    helmet: security.helmet || security, // Alias for security middleware
-    healthCheck,
-    health: healthCheck, // Alias
-    metrics,
-    logger,
-    cache: require('./middleware/cache'), // Add cache middleware
-    compress: compression // Alias for compression
-  },
-  
-  /**
-   * Body parsing middleware - Direct export
-   * @type {Function}
-   */
+const middleware = {
   bodyParser,
-  
-  /**
-   * CORS middleware - Direct export
-   * @type {Function}
-   */
   cors,
-  
-  /**
-   * Compression middleware - Direct export
-   * @type {Function}
-   */
   compression,
-  
-  /**
-   * Static file middleware - Direct export
-   * @type {Function}
-   */
   static: staticFiles,
-  
-  /**
-   * Session middleware - Direct export
-   * @type {Function}
-   */
   session,
-  
-  /**
-   * Rate limiting middleware - Direct export
-   * @type {Function}
-   */
   rateLimit,
-  
-  /**
-   * Security headers middleware - Direct export
-   * @type {Function}
-   */
   security,
-  
-  /**
-   * Health check middleware - Direct export
-   * @type {Function}
-   */
+  helmet: security, // Alias for security middleware
   healthCheck,
-  
-  /**
-   * Metrics collection middleware - Direct export
-   * @type {Function}
-   */
+  health: healthCheck, // Alias
   metrics,
-  
-  /**
-   * Logger middleware - Direct export
-   * @type {Function}
-   */
   logger,
-  
-  /**
-   * Error handling utilities
-   * @namespace errorHandling
-   * @property {Function} asyncHandler - Wraps async functions for error handling
-   * @property {Function} errorHandler - Global error handler middleware
-   * @property {Function} createError - Creates custom errors with status codes
-   * @property {Object} errors - Predefined error types
-   */
-  errorHandling: {
-    asyncHandler,
-    errorHandler,
-    createError,
-    errors
-  },
-  
-  /**
-   * Utility classes and functions
-   * @namespace utils
-   * @property {Class} ContextPool - Object pool for Context instances
-   * @property {Class} RegexValidator - Regex validation utilities
-   * @property {Class} SafeRegexCache - Safe regex caching system
-   */
-  utils: {
-    ContextPool,
-    RegexValidator,
-    SafeRegexCache
-  }
+  cache,
+  compress: compression // Alias for compression
 };
+
+/**
+ * Error handling utilities
+ * @namespace errorHandling
+ */
+const errorHandling = {
+  asyncHandler,
+  errorHandler,
+  createError,
+  errors
+};
+
+/**
+ * Utility classes
+ * @namespace utils
+ */
+const utils = {
+  ContextPool,
+  RegexValidator,
+  SafeRegexCache
+};
+
+// Exports are assigned one by one so Node's CommonJS export detection exposes
+// every name to ESM `import { ... } from '@oxog/spark'`.
+module.exports.Spark = Spark;
+/** @deprecated Use Spark instead */
+module.exports.App = App;
+module.exports.Application = Application;
+module.exports.Router = Router;
+module.exports.Context = Context;
+module.exports.middleware = middleware;
+module.exports.bodyParser = bodyParser;
+module.exports.cors = cors;
+module.exports.compression = compression;
+module.exports.static = staticFiles;
+module.exports.serveStatic = staticFiles;
+module.exports.session = session;
+module.exports.rateLimit = rateLimit;
+module.exports.security = security;
+module.exports.csrf = security.csrf;
+module.exports.csrfToken = security.csrfToken;
+module.exports.healthCheck = healthCheck;
+module.exports.metrics = metrics;
+module.exports.logger = logger;
+module.exports.cache = cache;
+module.exports.errorHandling = errorHandling;
+module.exports.asyncHandler = asyncHandler;
+module.exports.createError = createError;
+module.exports.errors = errors;
+module.exports.utils = utils;
+module.exports.version = require('../package.json').version;
 
 /**
  * Default export for ES6 compatibility

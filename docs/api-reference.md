@@ -23,11 +23,21 @@ const app = new Spark(options);
 
 #### Options
 
-- `port` (number) - Default port for the server (default: 3000)
-- `security` (object) - Security configuration
-  - `cors` (object) - CORS configuration
-  - `csrf` (boolean) - Enable CSRF protection
-  - `rateLimit` (object) - Rate limiting configuration
+- `port` (number) - Default port for the server (default: `PORT` env or 3000)
+- `host` (string) - Default host (default: `HOST` env or `127.0.0.1`)
+- `https` (object) - TLS options; when set, an HTTPS server is created
+- `settings` (object) - Request settings:
+  - `trustProxy` (boolean) - Use `X-Forwarded-For` / `X-Real-IP` in `ctx.ip()`
+  - `allowedRedirectDomains` (array) - External hosts `ctx.redirect()` may target
+  - `allowOpenRedirects` (boolean) - Allow redirects to any host (not recommended)
+- `shutdownTimeout` (number) - Milliseconds `close()` waits for in-flight requests before destroying connections (default: 10000)
+- `handleSignals` (boolean) - Close gracefully on SIGTERM/SIGINT while listening (default: true)
+- `exitOnUncaughtException` (boolean) - Exit with code 1 on an uncaught exception while listening (default: true)
+- `exitOnUnhandledRejection` (boolean) - Exit with code 1 on an unhandled rejection while listening (default: false)
+
+Security features (CORS, CSRF, rate limiting, security headers) are middleware;
+register them with `app.use()` (see the Middleware Guide). Process listeners are
+installed by `listen()` and removed by `close()`.
 
 ### Methods
 
@@ -327,7 +337,7 @@ async function errorHandler(ctx, next) {
 Parse request bodies.
 
 ```javascript
-const bodyParser = require('@oxog/spark/middleware/body-parser');
+const { bodyParser } = require('@oxog/spark');
 
 app.use(bodyParser({
   limit: '1mb',
@@ -340,7 +350,7 @@ app.use(bodyParser({
 Handle Cross-Origin Resource Sharing.
 
 ```javascript
-const cors = require('@oxog/spark/middleware/cors');
+const { cors } = require('@oxog/spark');
 
 app.use(cors({
   origin: 'https://example.com',
@@ -353,7 +363,7 @@ app.use(cors({
 Session management with auto-save.
 
 ```javascript
-const session = require('@oxog/spark/middleware/session');
+const { session } = require('@oxog/spark');
 
 app.use(session({
   secret: 'your-secret-key',
@@ -371,7 +381,7 @@ app.use(session({
 Security headers and protection.
 
 ```javascript
-const security = require('@oxog/spark/middleware/security');
+const { security } = require('@oxog/spark');
 
 app.use(security({
   contentSecurityPolicy: true,
@@ -385,7 +395,7 @@ app.use(security({
 Request rate limiting.
 
 ```javascript
-const rateLimit = require('@oxog/spark/middleware/rate-limit');
+const { rateLimit } = require('@oxog/spark');
 
 app.use(rateLimit({
   max: 100,
@@ -399,7 +409,7 @@ app.use(rateLimit({
 Response compression.
 
 ```javascript
-const compression = require('@oxog/spark/middleware/compression');
+const { compression } = require('@oxog/spark');
 
 app.use(compression({
   threshold: 1024,
@@ -412,7 +422,7 @@ app.use(compression({
 Serve static files.
 
 ```javascript
-const staticFiles = require('@oxog/spark/middleware/static');
+const { static: staticFiles } = require('@oxog/spark');
 
 app.use('/public', staticFiles({
   root: './public',
@@ -425,7 +435,7 @@ app.use('/public', staticFiles({
 Request logging.
 
 ```javascript
-const logger = require('@oxog/spark/middleware/logger');
+const { logger } = require('@oxog/spark');
 
 app.use(logger({
   format: ':method :url :status :response-time ms'
@@ -437,7 +447,7 @@ app.use(logger({
 Health monitoring endpoints.
 
 ```javascript
-const health = require('@oxog/spark/middleware/health');
+const { healthCheck: health } = require('@oxog/spark');
 
 app.use('/health', health({
   path: '/health',
@@ -515,9 +525,9 @@ const app = new Spark();
 const api = new Router();
 
 // Middleware
-app.use(require('@oxog/spark/middleware/logger')());
-app.use(require('@oxog/spark/middleware/cors')());
-app.use(require('@oxog/spark/middleware/body-parser')());
+app.use(require('@oxog/spark').logger());
+app.use(require('@oxog/spark').cors());
+app.use(require('@oxog/spark').bodyParser());
 
 // Routes
 api.get('/users', (ctx) => {
@@ -545,7 +555,7 @@ const app = new Spark();
 const api = new Router();
 
 // Session middleware
-app.use(require('@oxog/spark/middleware/session')({
+app.use(require('@oxog/spark').session({
   secret: 'your-secret-key',
   saveUninitialized: true
 }));

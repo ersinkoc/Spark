@@ -12,12 +12,10 @@ const https = require('https');
 const cluster = require('cluster');
 const os = require('os');
 const EventEmitter = require('events');
-const { URL } = require('url');
 
 const Context = require('./context');
 const Router = require('../router/router');
 const { createMiddleware } = require('./middleware');
-const { errorHandler } = require('../utils/async-handler');
 
 /**
  * Core Application class that extends EventEmitter to provide a web server framework
@@ -59,10 +57,6 @@ const { errorHandler } = require('../utils/async-handler');
  *   https: {
  *     key: fs.readFileSync('private-key.pem'),
  *     cert: fs.readFileSync('certificate.pem')
- *   },
- *   security: {
- *     cors: { origin: 'https://example.com' },
- *     rateLimit: { max: 100, window: 60000 }
  *   }
  * });
  * 
@@ -85,15 +79,15 @@ class Application extends EventEmitter {
    * @param {number} [options.port=3000] - Port number to listen on (also reads from PORT env var)
    * @param {string} [options.host='127.0.0.1'] - Host address to bind to (also reads from HOST env var)
    * @param {boolean} [options.cluster=false] - Enable cluster mode for multi-core systems
-   * @param {boolean} [options.compression=true] - Enable response compression
    * @param {Object} [options.https] - HTTPS configuration with key and cert properties
-   * @param {Object} [options.security] - Security configuration options
-   * @param {Object} [options.security.cors] - CORS configuration
-   * @param {Object} [options.security.rateLimit] - Rate limiting configuration
-   * @param {boolean} [options.security.csrf=true] - Enable CSRF protection
-   * @param {boolean} [options.security.helmet=true] - Enable security headers
-   * @param {boolean} [options.exitOnUncaughtException=true] - Exit process on uncaught exceptions
-   * @param {boolean} [options.exitOnUnhandledRejection=false] - Exit process on unhandled rejections
+   * @param {Object} [options.settings] - Context settings: `trustProxy`, `allowedRedirectDomains`, `allowOpenRedirects`
+   * @param {number} [options.shutdownTimeout=10000] - Milliseconds close() waits for in-flight requests
+   * @param {boolean} [options.handleSignals=true] - Close gracefully on SIGTERM/SIGINT while listening
+   * @param {boolean} [options.exitOnUncaughtException=true] - Exit process (code 1) on uncaught exceptions while listening
+   * @param {boolean} [options.exitOnUnhandledRejection=false] - Exit process (code 1) on unhandled rejections while listening
+   *
+   * Security middleware (CORS, CSRF, rate limiting, security headers) is not
+   * enabled by constructor options; register it with app.use().
    * 
    * @since 1.0.0
    * 
@@ -105,15 +99,12 @@ class Application extends EventEmitter {
    * });
    * 
    * @example
-   * // With security options
-   * const app = new Application({
-   *   port: 443,
-   *   security: {
-   *     cors: { origin: ['https://example.com'] },
-   *     rateLimit: { max: 200, window: 60000 },
-   *     csrf: true
-   *   }
-   * });
+   * // With security middleware
+   * const { Spark, cors, rateLimit, security } = require('@oxog/spark');
+   * const app = new Spark({ settings: { trustProxy: true } });
+   * app.use(security());
+   * app.use(cors({ origin: ['https://example.com'] }));
+   * app.use(rateLimit({ max: 200, windowMs: 60000 }));
    */
   constructor(options = {}) {
     super();
@@ -121,29 +112,33 @@ class Application extends EventEmitter {
     // Set max event listeners to prevent warning
     this.setMaxListeners(50);
     
-    this.options = {
+    const config = {
       port: process.env.PORT || 3000,
       host: process.env.HOST || '127.0.0.1',  // Secure default: localhost only
       cluster: false,
-      compression: true,
-      security: {
-        cors: { 
-          origin: false,  // Secure default: CORS disabled
-          credentials: true,
-          maxAge: 86400
-        },
-        rateLimit: { max: 100, window: 60000 },  // More restrictive default
-        csrf: true,  // Secure default: CSRF protection enabled
-        helmet: true,  // Enable security headers by default
-        contentSecurityPolicy: true,
-        hsts: {
-          maxAge: 31536000,
-          includeSubDomains: true,
-          preload: true
-        }
-      },
+      // Milliseconds close() waits for in-flight requests before it destroys
+      // the remaining sockets.
+      shutdownTimeout: 10000,
       ...options
     };
+
+    /**
+     * Application configuration. It is also callable as `app.options(path,
+     * ...handlers)` to register OPTIONS routes; a plain property would hide the
+     * options() route method.
+     * @type {Object & Function}
+     */
+    this.options = Object.assign(
+      (path, ...handlers) => Application.prototype.options.call(this, path, ...handlers),
+      config
+    );
+
+    /**
+     * Application settings read by the request context
+     * (`trustProxy`, `allowedRedirectDomains`, `allowOpenRedirects`).
+     * @type {Object}
+     */
+    this.settings = { ...(options.settings || {}) };
 
     /**
      * Array of middleware functions
@@ -186,90 +181,82 @@ class Application extends EventEmitter {
      * @private
      */
     this.middleware = createMiddleware(this);
-    
-    this.setupErrorHandling();
-    this.setupShutdownHandlers();
-  }
 
-  /**
-   * Set up error handling for the application
-   * 
-   * Configures event listeners for application errors, uncaught exceptions,
-   * and unhandled promise rejections. Provides graceful error handling
-   * and optional automatic shutdown on critical errors.
-   * 
-   * @private
-   * @since 1.0.0
-   */
-  setupErrorHandling() {
     this.on('error', (error) => {
       console.error('Application error:', error);
     });
 
-    // Handle uncaught exceptions with recovery option
-    process.on('uncaughtException', (error) => {
-      console.error('Uncaught Exception:', error);
-      
-      // Emit error event for application-level handling
-      this.emit('uncaughtException', error);
-      
-      // Only shutdown if explicitly configured or error is critical
-      if (this.options.exitOnUncaughtException !== false) {
-        console.error('Shutting down due to uncaught exception...');
-        this.gracefulShutdown();
-      } else {
-        console.error('Continuing after uncaught exception (not recommended for production)');
-      }
-    });
-
-    process.on('unhandledRejection', (reason, promise) => {
-      console.error('Unhandled Rejection at:', promise, 'reason:', reason);
-      
-      // Emit error event for application-level handling
-      this.emit('unhandledRejection', reason, promise);
-      
-      // Only shutdown if explicitly configured
-      if (this.options.exitOnUnhandledRejection === true) {
-        console.error('Shutting down due to unhandled rejection...');
-        this.gracefulShutdown();
-      }
-    });
+    /**
+     * Process-level listeners installed while the server is listening
+     * @type {Map<string, Function>}
+     * @private
+     */
+    this._processHandlers = new Map();
   }
 
   /**
-   * Set up graceful shutdown handlers for process signals
-   * 
-   * Configures signal handlers for SIGTERM, SIGINT, and SIGBREAK (Windows)
-   * to enable graceful shutdown of the application when receiving termination signals.
-   * 
+   * Install process-level handlers (uncaught errors and termination signals).
+   *
+   * They are installed when the server starts listening and removed by
+   * close(), so constructing applications (for example in tests) does not
+   * leak process listeners or change how the process reacts to errors.
+   *
    * @private
-   * @since 1.0.0
    */
-  setupShutdownHandlers() {
-    // Graceful shutdown on SIGTERM and SIGINT
-    // BUG FIX: Store signal handler references for cleanup
-    this._signalHandlers = new Map();
+  installProcessHandlers() {
+    if (this._processHandlers.size > 0) {
+      return;
+    }
 
-    const shutdownHandler = (signal) => {
-      // Console.log removed for production
-      this.gracefulShutdown();
+    const onUncaughtException = (error) => {
+      console.error('Uncaught Exception:', error);
+      this.emit('uncaughtException', error);
+
+      if (this.options.exitOnUncaughtException !== false) {
+        console.error('Shutting down due to uncaught exception...');
+        this.gracefulShutdown(1);
+      } else {
+        console.error('Continuing after uncaught exception (not recommended for production)');
+      }
     };
 
-    const sigtermHandler = () => shutdownHandler('SIGTERM');
-    const sigintHandler = () => shutdownHandler('SIGINT');
+    const onUnhandledRejection = (reason, promise) => {
+      console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+      this.emit('unhandledRejection', reason, promise);
 
-    this._signalHandlers.set('SIGTERM', sigtermHandler);
-    this._signalHandlers.set('SIGINT', sigintHandler);
+      if (this.options.exitOnUnhandledRejection === true) {
+        console.error('Shutting down due to unhandled rejection...');
+        this.gracefulShutdown(1);
+      }
+    };
 
-    process.once('SIGTERM', sigtermHandler);
-    process.once('SIGINT', sigintHandler);
+    this._processHandlers.set('uncaughtException', onUncaughtException);
+    this._processHandlers.set('unhandledRejection', onUnhandledRejection);
 
-    // Windows-specific shutdown handling
-    if (process.platform === 'win32') {
-      const sigbreakHandler = () => shutdownHandler('SIGBREAK');
-      this._signalHandlers.set('SIGBREAK', sigbreakHandler);
-      process.once('SIGBREAK', sigbreakHandler);
+    if (this.options.handleSignals !== false) {
+      const onSignal = () => this.gracefulShutdown(0);
+      this._processHandlers.set('SIGTERM', onSignal);
+      this._processHandlers.set('SIGINT', onSignal);
+      if (process.platform === 'win32') {
+        this._processHandlers.set('SIGBREAK', onSignal);
+      }
     }
+
+    for (const [event, handler] of this._processHandlers) {
+      process.on(event, handler);
+    }
+  }
+
+  /**
+   * Remove the process-level handlers installed by installProcessHandlers().
+   *
+   * @private
+   */
+  removeProcessHandlers() {
+    for (const [event, handler] of this._processHandlers) {
+      process.removeListener(event, handler);
+    }
+    this._processHandlers.clear();
   }
 
   /**
@@ -307,62 +294,59 @@ class Application extends EventEmitter {
   use(pathOrMiddleware, middleware) {
     if (typeof pathOrMiddleware === 'function') {
       this.middlewares.push(pathOrMiddleware);
-      
+
       // Register cleanup handler if middleware has one
       if (pathOrMiddleware.cleanup) {
         this.cleanupHandlers.push(pathOrMiddleware.cleanup);
       }
-    } else if (typeof middleware === 'function') {
-      const wrappedMiddleware = async (ctx, next) => {
-        if (ctx.path.startsWith(pathOrMiddleware)) {
-          // Store the original path and prefix
-          const originalPath = ctx.path;
-          const strippedPath = ctx.path.slice(pathOrMiddleware.length) || '/';
-          
-          // Set the path for the middleware
-          ctx.path = strippedPath;
-          ctx.mountpath = pathOrMiddleware;
-          
-          try {
-            await middleware(ctx, next);
-          } finally {
-            // Restore the original state
-            ctx.path = originalPath;
+    } else if (typeof pathOrMiddleware === 'string' && (typeof middleware === 'function' ||
+      (middleware && typeof middleware === 'object' && typeof middleware.handle === 'function'))) {
+      const prefix = normalizePrefix(pathOrMiddleware);
+      const handler = typeof middleware === 'function'
+        ? middleware
+        : (ctx, next) => middleware.handle(ctx, next);
+
+      this.middlewares.push(async (ctx, next) => {
+        const remainder = stripPrefix(ctx.path, prefix);
+        if (remainder === null) {
+          return next();
+        }
+
+        const originalPath = ctx.path;
+        const hadMountpath = Object.prototype.hasOwnProperty.call(ctx, 'mountpath');
+        const originalMountpath = ctx.mountpath;
+        ctx.path = remainder;
+        ctx.mountpath = prefix;
+
+        const restore = () => {
+          ctx.path = originalPath;
+          if (hadMountpath) {
+            ctx.mountpath = originalMountpath;
+          } else {
             delete ctx.mountpath;
           }
-        } else {
-          await next();
+        };
+
+        try {
+          // Middleware after the mount point sees the full path again.
+          await handler(ctx, (error) => {
+            restore();
+            return next(error);
+          });
+        } finally {
+          restore();
         }
-      };
-      this.middlewares.push(wrappedMiddleware);
-      
-      // Register cleanup handler if middleware has one
-      if (middleware.cleanup) {
+      });
+
+      if (typeof middleware === 'function' && middleware.cleanup) {
         this.cleanupHandlers.push(middleware.cleanup);
       }
-    } else if (typeof pathOrMiddleware === 'string' && middleware && typeof middleware === 'object' && middleware.handle) {
-      // This is a router being mounted with a path prefix
-      const mountPath = pathOrMiddleware;
-      const router = middleware;
-      this.middlewares.push((ctx, next) => {
-        if (ctx.path.startsWith(mountPath)) {
-          // Temporarily modify the path for the router
-          const originalPath = ctx.path;
-          ctx.path = ctx.path.slice(mountPath.length) || '/';
-          
-          return router.handle(ctx, next).finally(() => {
-            // Restore original path
-            ctx.path = originalPath;
-          });
-        }
-        return next();
-      });
-    } else if (pathOrMiddleware && typeof pathOrMiddleware === 'object' && pathOrMiddleware.handle) {
+    } else if (pathOrMiddleware && typeof pathOrMiddleware === 'object' && typeof pathOrMiddleware.handle === 'function') {
       // This is a router being mounted without path prefix
       const router = pathOrMiddleware;
-      this.middlewares.push((ctx, next) => {
-        return router.handle(ctx, next);
-      });
+      this.middlewares.push((ctx, next) => router.handle(ctx, next));
+    } else {
+      throw new TypeError('app.use() requires a middleware function or a router');
     }
     return this;
   }
@@ -549,8 +533,20 @@ class Application extends EventEmitter {
    * @since 1.0.0
    */
   async handleRequest(req, res) {
-    const ctx = new Context(req, res, this);
-    
+    let ctx;
+    try {
+      ctx = new Context(req, res, this);
+    } catch (error) {
+      // The request line or Host header could not be parsed into a URL.
+      if (!res.headersSent) {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Connection', 'close');
+      }
+      res.end(JSON.stringify({ status: 400, error: 'Bad Request' }));
+      return;
+    }
+
     try {
       await this.executeMiddleware(ctx);
     } catch (error) {
@@ -580,7 +576,7 @@ class Application extends EventEmitter {
     let index = 0;
 
     const next = async (error) => {
-      // If an error is passed, handle it
+      // An error passed to next() skips the remaining middleware
       if (error) {
         await this.handleError(error, ctx);
         return;
@@ -621,8 +617,12 @@ class Application extends EventEmitter {
     
     if (!ctx.responded) {
       try {
-        // Get status code from error or default to 500
-        const statusCode = error.status || error.statusCode || 500;
+        error = error || {};
+        // Use the error's status when it is a valid 4xx/5xx code, else 500
+        const rawStatus = Number(error.status || error.statusCode);
+        const statusCode = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus <= 599
+          ? rawStatus
+          : 500;
 
         // SECURITY: Sanitize error messages to prevent information disclosure
         const isDevelopment = process.env.NODE_ENV === 'development';
@@ -658,7 +658,17 @@ class Application extends EventEmitter {
         ctx.status(statusCode).json(errorResponse);
       } catch (responseError) {
         console.error('Error sending error response:', responseError);
+        if (!ctx.res.headersSent) {
+          ctx.res.statusCode = 500;
+        }
+        if (!ctx.res.writableEnded) {
+          ctx.res.end();
+        }
       }
+    } else if (ctx.res && !ctx.res.writableEnded && ctx.res.headersSent) {
+      // A streamed response failed mid-way: the status is already sent, so
+      // abort the connection instead of leaving the client waiting.
+      ctx.res.destroy(error instanceof Error ? error : undefined);
     }
   }
 
@@ -674,15 +684,33 @@ class Application extends EventEmitter {
    * @since 1.0.0
    */
   createServer() {
-    if (this.options.https) {
-      this.server = https.createServer(this.options.https, (req, res) => {
-        this.handleRequest(req, res);
+    const onRequest = (req, res) => {
+      if (this._closing) {
+        // Do not keep connections alive while the server is shutting down.
+        res.setHeader('Connection', 'close');
+      }
+      res.once('finish', () => {
+        if (this._closing) {
+          this.closeIdleConnections();
+        }
       });
-    } else {
-      this.server = http.createServer((req, res) => {
-        this.handleRequest(req, res);
+      this.handleRequest(req, res).catch((error) => {
+        console.error('Unhandled error while handling a request:', error);
+        if (!res.writableEnded) {
+          res.destroy();
+        }
       });
-    }
+    };
+
+    this.server = this.options.https
+      ? https.createServer(this.options.https, onRequest)
+      : http.createServer(onRequest);
+
+    this._sockets = new Set();
+    this.server.on('connection', (socket) => {
+      this._sockets.add(socket);
+      socket.once('close', () => this._sockets.delete(socket));
+    });
 
     this.server.on('error', (error) => {
       this.emit('error', error);
@@ -804,21 +832,21 @@ class Application extends EventEmitter {
    * @since 1.0.0
    */
   startServer(port, host, callback) {
-    if (this.listening) {
+    if (this.listening || (this.server && this.server.listening)) {
       throw new Error('Server is already listening');
     }
 
+    this._closing = false;
     this.createServer();
+    this.installProcessHandlers();
 
     this.server.listen(port, host, () => {
       this.listening = true;
-      const address = this.server.address();
-      // Console.log removed for production
-      
+
       if (callback) {
         callback();
       }
-      
+
       this.emit('listening');
     });
 
@@ -826,62 +854,89 @@ class Application extends EventEmitter {
   }
 
   /**
-   * Close the server and clean up resources
-   * 
-   * Runs all registered cleanup handlers and gracefully closes the server.
-   * Forces connection termination after a timeout to prevent hanging.
-   * 
+   * Close idle keep-alive connections (no request in flight).
+   *
+   * @private
+   */
+  closeIdleConnections() {
+    if (!this.server) {
+      return;
+    }
+    if (typeof this.server.closeIdleConnections === 'function') {
+      this.server.closeIdleConnections();
+    }
+  }
+
+  /**
+   * Destroy every open connection, including ones with requests in flight.
+   *
+   * @private
+   */
+  destroyConnections() {
+    if (this.server && typeof this.server.closeAllConnections === 'function') {
+      this.server.closeAllConnections();
+    }
+    for (const socket of this._sockets || []) {
+      socket.destroy();
+    }
+  }
+
+  /**
+   * Stop accepting connections and close the server.
+   *
+   * Runs the registered cleanup handlers, closes idle keep-alive connections
+   * immediately, lets in-flight requests finish, and destroys connections that
+   * are still open after `options.shutdownTimeout` milliseconds (default 10s).
+   * Process-level handlers installed by listen() are removed. The returned
+   * promise resolves once the server is closed; no timers are left behind.
+   *
    * @returns {Promise<void>} Promise that resolves when the server is closed
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
-   * // Graceful shutdown
    * await app.close();
-   * // Console.log removed for production
    */
   async close() {
+    this.removeProcessHandlers();
+
     if (!this.server) {
       return;
     }
 
-    // BUG FIX: Remove signal handlers to prevent memory leaks
-    if (this._signalHandlers) {
-      for (const [signal, handler] of this._signalHandlers) {
-        process.removeListener(signal, handler);
-      }
-      this._signalHandlers.clear();
-    }
+    const server = this.server;
+    this._closing = true;
 
     // Run all cleanup handlers
     await this.runCleanupHandlers();
 
-    return new Promise((resolve, reject) => {
-      // Set a timeout for server close
-      const closeTimeout = setTimeout(() => {
-        console.error('Server close timeout, forcing shutdown...');
-        resolve();
-      }, 30000); // 30 seconds timeout
-      
-      this.server.close((error) => {
-        clearTimeout(closeTimeout);
-        
+    if (!server.listening) {
+      this.listening = false;
+      return;
+    }
+
+    await new Promise((resolve, reject) => {
+      const timeout = Number(this.options.shutdownTimeout);
+      const forceTimer = setTimeout(() => {
+        this.destroyConnections();
+      }, Number.isFinite(timeout) && timeout >= 0 ? timeout : 10000);
+      if (forceTimer.unref) {
+        forceTimer.unref();
+      }
+
+      server.close((error) => {
+        clearTimeout(forceTimer);
+        this.listening = false;
+
         if (error) {
           reject(error);
         } else {
-          this.listening = false;
           this.emit('close');
           resolve();
         }
       });
-      
-      // Force close all connections after 10 seconds
-      setTimeout(() => {
-        if (this.server && this.server.listening) {
-          // Console.log removed for production
-          this.server.unref();
-        }
-      }, 10000);
+
+      this.closeIdleConnections();
     });
   }
 
@@ -916,7 +971,8 @@ class Application extends EventEmitter {
    * 
    * Stops accepting new connections, waits for existing requests to complete,
    * runs cleanup handlers, and exits the process. Prevents multiple shutdown attempts.
-   * 
+   *
+   * @param {number} [exitCode=0] - Process exit code (1 after an uncaught exception)
    * @returns {Promise<void>}
    * 
    * @since 1.0.0
@@ -927,26 +983,16 @@ class Application extends EventEmitter {
    *   app.gracefulShutdown();
    * });
    */
-  async gracefulShutdown() {
-    // Console.log removed for production
-    
+  async gracefulShutdown(exitCode = 0) {
     // Prevent multiple shutdown attempts
     if (this.shuttingDown) {
-      // Console.log removed for production
       return;
     }
     this.shuttingDown = true;
 
     try {
-      // Give ongoing requests time to complete
-      // The close() method will handle stopping new connections
-      await Promise.race([
-        this.close(),
-        new Promise(resolve => setTimeout(resolve, 30000)) // 30 seconds max
-      ]);
-      
-      // Console.log removed for production
-      process.exit(0);
+      await this.close();
+      process.exit(exitCode);
     } catch (error) {
       console.error('Error during shutdown:', error);
       process.exit(1);
@@ -983,6 +1029,43 @@ class Application extends EventEmitter {
     return this;
   }
 
+}
+
+/**
+ * Normalize a mount prefix: leading slash, no trailing slash ('' for root).
+ *
+ * @param {string} prefix - Mount path
+ * @returns {string} Normalized prefix
+ * @private
+ */
+function normalizePrefix(prefix) {
+  let normalized = prefix.startsWith('/') ? prefix : `/${prefix}`;
+  while (normalized.length > 1 && normalized.endsWith('/')) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized === '/' ? '' : normalized;
+}
+
+/**
+ * Strip a mount prefix from a path, matching whole path segments only
+ * ('/api' matches '/api' and '/api/users', not '/apiary').
+ *
+ * @param {string} path - Request path
+ * @param {string} prefix - Normalized prefix
+ * @returns {string|null} Remaining path, or null when the prefix does not match
+ * @private
+ */
+function stripPrefix(path, prefix) {
+  if (prefix === '') {
+    return path;
+  }
+  if (path === prefix) {
+    return '/';
+  }
+  if (path.length > prefix.length && path[prefix.length] === '/' && path.startsWith(prefix)) {
+    return path.slice(prefix.length);
+  }
+  return null;
 }
 
 module.exports = Application;

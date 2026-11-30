@@ -55,7 +55,7 @@ app.get('/users', (ctx) => {
 ### 3. Request Body (JSON)
 
 ```javascript
-const bodyParser = require('@oxog/spark/middleware/body-parser');
+const { bodyParser } = require('@oxog/spark');
 
 app.use(bodyParser());
 
@@ -258,7 +258,7 @@ app.post('/users', transformUserData, (ctx) => {
 ### JSON Data
 
 ```javascript
-app.use(require('@oxog/spark/middleware/body-parser')());
+app.use(require('@oxog/spark').bodyParser());
 
 app.post('/api/data', (ctx) => {
   // ctx.body automatically parsed as JSON
@@ -270,7 +270,7 @@ app.post('/api/data', (ctx) => {
 ### Form Data
 
 ```javascript
-app.use(require('@oxog/spark/middleware/body-parser')({
+app.use(require('@oxog/spark').bodyParser({
   urlencoded: true
 }));
 
@@ -510,7 +510,7 @@ Here's a complete example with validation and data handling:
 
 ```javascript
 const { Spark } = require('@oxog/spark');
-const bodyParser = require('@oxog/spark/middleware/body-parser');
+const { bodyParser } = require('@oxog/spark');
 
 const app = new Spark();
 app.use(bodyParser());

@@ -9,6 +9,7 @@
 
 const { URL } = require('url');
 const querystring = require('querystring');
+const { pipeline } = require('stream');
 
 /**
  * Context class that wraps HTTP request and response objects
@@ -292,7 +293,6 @@ class Context {
           } catch (error) {
             // If decoding fails, use raw value (might be unencoded)
             this.cookies[name] = value;
-            console.error(`Failed to decode cookie ${name}: ${error.message}`);
           }
         }
       });
@@ -493,44 +493,47 @@ class Context {
       throw new Error(`Redirect to ${lowerUrl.split(':')[0]}: protocol is not allowed`);
     }
 
-    // Check if URL is absolute (external)
-    if (url.startsWith('http://') || url.startsWith('https://')) {
+    // Resolve against a placeholder origin: relative paths stay on it, while
+    // absolute ('https://x'), protocol-relative ('//x') and backslash
+    // ('/\\x', which browsers treat as '//x') URLs leave it.
+    const placeholderHost = 'spark-redirect.invalid';
+    let target;
+    try {
+      target = new URL(url, `http://${placeholderHost}`);
+    } catch (error) {
+      throw new Error(`Invalid redirect URL: ${error.message}`);
+    }
+
+    if (target.hostname !== placeholderHost) {
+      if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+        throw new Error(`Redirect to ${target.protocol.replace(':', '')}: protocol is not allowed`);
+      }
+    }
+
+    // Redirects to the request's own host (e.g. http -> https) are not external
+    const external = target.hostname !== placeholderHost &&
+      target.hostname.toLowerCase() !== String(this.hostname()).toLowerCase();
+
+    if (external) {
       const allowedDomains = this.app?.settings?.allowedRedirectDomains || [];
       const allowOpenRedirects = this.app?.settings?.allowOpenRedirects === true;
 
-      try {
-        const urlObj = new URL(url);
-
-        // SECURITY: If allowed domains are configured, check the domain
-        if (allowedDomains.length > 0) {
-          const isAllowed = allowedDomains.some(domain => {
-            if (typeof domain === 'string') {
-              return urlObj.hostname === domain ||
-                     urlObj.hostname.endsWith(`.${domain}`);
-            }
-            if (domain instanceof RegExp) {
-              return domain.test(urlObj.hostname);
-            }
-            return false;
-          });
-
-          if (!isAllowed) {
-            throw new Error('Redirect to external domain not allowed');
+      if (allowedDomains.length > 0) {
+        const isAllowed = allowedDomains.some(domain => {
+          if (typeof domain === 'string') {
+            return target.hostname === domain || target.hostname.endsWith(`.${domain}`);
           }
+          if (domain instanceof RegExp) {
+            return domain.test(target.hostname);
+          }
+          return false;
+        });
+
+        if (!isAllowed) {
+          throw new Error('Redirect to external domain not allowed');
         }
-        // SECURITY: If no whitelist and open redirects not explicitly allowed, reject
-        else if (!allowOpenRedirects) {
-          throw new Error('External redirects require allowedRedirectDomains configuration or allowOpenRedirects: true');
-        }
-        // Open redirects explicitly allowed - log warning
-        else {
-          console.warn(`[SECURITY] Open redirect to ${urlObj.hostname} (allowOpenRedirects is enabled)`);
-        }
-      } catch (error) {
-        if (error.message.includes('not allowed') || error.message.includes('require')) {
-          throw error;
-        }
-        throw new Error(`Invalid redirect URL: ${error.message}`);
+      } else if (!allowOpenRedirects) {
+        throw new Error('External redirects require allowedRedirectDomains configuration or allowOpenRedirects: true');
       }
     }
 
@@ -631,11 +634,7 @@ class Context {
     }
 
     this.responded = true;
-    this.res.statusCode = this.statusCode;
-
-    Object.keys(this.responseHeaders).forEach(name => {
-      this.res.setHeader(name, this.responseHeaders[name]);
-    });
+    this.writeHeaders();
 
     if (data === null || data === undefined) {
       this.res.end();
@@ -669,6 +668,66 @@ class Context {
       this.send();
     }
     return this;
+  }
+
+  /**
+   * Copy the status code and headers set on the context to the response.
+   *
+   * @private
+   */
+  writeHeaders() {
+    if (this.res.headersSent) {
+      return;
+    }
+    this.res.statusCode = this.statusCode;
+    Object.keys(this.responseHeaders).forEach(name => {
+      this.res.setHeader(name, this.responseHeaders[name]);
+    });
+  }
+
+  /**
+   * Send a readable stream as the response body.
+   *
+   * The status code and headers set on the context are sent first. The stream
+   * is piped with backpressure; if the client disconnects, the source stream is
+   * destroyed. The returned promise settles when the response has finished or
+   * the connection closed.
+   *
+   * @param {import('stream').Readable} readable - Body stream
+   * @returns {Promise<void>} Resolves when done; rejects if the source stream fails
+   *
+   * @since 1.2.0
+   *
+   * @example
+   * app.get('/download', (ctx) => {
+   *   ctx.set('Content-Type', 'application/octet-stream');
+   *   return ctx.stream(fs.createReadStream('big.bin'));
+   * });
+   */
+  stream(readable) {
+    if (this.responded) {
+      readable.destroy();
+      return Promise.resolve();
+    }
+    this.responded = true;
+    this.writeHeaders();
+
+    if (this.method === 'HEAD') {
+      readable.destroy();
+      this.res.end();
+      return Promise.resolve();
+    }
+
+    return new Promise((resolve, reject) => {
+      pipeline(readable, this.res, (error) => {
+        if (!error || error.code === 'ERR_STREAM_PREMATURE_CLOSE' || this.res.destroyed) {
+          // Finished, or the client went away (nothing left to send).
+          resolve();
+        } else {
+          reject(error);
+        }
+      });
+    });
   }
 
   setCookie(name, value, options = {}) {
@@ -733,8 +792,13 @@ class Context {
       cookieString += `; Expires=${options.expires.toUTCString()}`;
     }
 
-    if (options.maxAge) {
-      cookieString += `; Max-Age=${options.maxAge}`;
+    if (options.maxAge !== undefined && options.maxAge !== null) {
+      // maxAge is in milliseconds (like Express); Max-Age is in seconds
+      const maxAge = Number(options.maxAge);
+      if (!Number.isFinite(maxAge)) {
+        throw new Error(`Invalid cookie maxAge: ${options.maxAge}`);
+      }
+      cookieString += `; Max-Age=${Math.max(0, Math.floor(maxAge / 1000))}`;
     }
 
     if (options.httpOnly) {
@@ -927,7 +991,13 @@ class Context {
   }
 
   hostname() {
-    return this.host().split(':')[0];
+    const host = this.host();
+    if (host.startsWith('[')) {
+      // IPv6 literal: [::1]:8080
+      const end = host.indexOf(']');
+      return end === -1 ? host : host.slice(0, end + 1);
+    }
+    return host.split(':')[0];
   }
 
   port() {

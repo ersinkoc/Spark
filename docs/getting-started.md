@@ -110,7 +110,7 @@ Parse request bodies using the body-parser middleware:
 
 ```javascript
 const { Spark } = require('@oxog/spark');
-const bodyParser = require('@oxog/spark/middleware/body-parser');
+const { bodyParser } = require('@oxog/spark');
 
 const app = new Spark();
 
@@ -244,7 +244,7 @@ app.listen(3000);
 Enable Cross-Origin Resource Sharing:
 
 ```javascript
-const cors = require('@oxog/spark/middleware/cors');
+const { cors } = require('@oxog/spark');
 
 app.use(cors({
   origin: 'http://localhost:3001',
@@ -257,7 +257,7 @@ app.use(cors({
 Compress responses:
 
 ```javascript
-const compression = require('@oxog/spark/middleware/compression');
+const { compression } = require('@oxog/spark');
 
 app.use(compression());
 ```
@@ -267,7 +267,7 @@ app.use(compression());
 Serve static files:
 
 ```javascript
-const staticFiles = require('@oxog/spark/middleware/static');
+const { static: staticFiles } = require('@oxog/spark');
 
 app.use('/public', staticFiles({
   root: './public'
@@ -279,7 +279,7 @@ app.use('/public', staticFiles({
 Log requests:
 
 ```javascript
-const logger = require('@oxog/spark/middleware/logger');
+const { logger } = require('@oxog/spark');
 
 app.use(logger({
   format: ':method :url :status :response-time ms'
@@ -291,7 +291,7 @@ app.use(logger({
 Limit request rates:
 
 ```javascript
-const rateLimit = require('@oxog/spark/middleware/rate-limit');
+const { rateLimit } = require('@oxog/spark');
 
 app.use(rateLimit({
   max: 100,
@@ -304,7 +304,7 @@ app.use(rateLimit({
 Use sessions for user authentication:
 
 ```javascript
-const session = require('@oxog/spark/middleware/session');
+const { session } = require('@oxog/spark');
 
 app.use(session({
   secret: 'your-secret-key',
@@ -345,10 +345,10 @@ Here's a complete example that puts it all together:
 const { Spark, Router } = require('@oxog/spark');
 
 // Import middleware
-const bodyParser = require('@oxog/spark/middleware/body-parser');
-const cors = require('@oxog/spark/middleware/cors');
-const logger = require('@oxog/spark/middleware/logger');
-const session = require('@oxog/spark/middleware/session');
+const { bodyParser } = require('@oxog/spark');
+const { cors } = require('@oxog/spark');
+const { logger } = require('@oxog/spark');
+const { session } = require('@oxog/spark');
 
 const app = new Spark();
 
@@ -472,14 +472,15 @@ app.listen(port, () => {
 Use environment variables for configuration:
 
 ```javascript
+const { Spark, cors } = require('@oxog/spark');
+
 const app = new Spark({
-  port: process.env.PORT || 3000,
-  security: {
-    cors: {
-      origin: process.env.CORS_ORIGIN || 'http://localhost:3001'
-    }
-  }
+  port: process.env.PORT || 3000
 });
+
+app.use(cors({
+  origin: [process.env.CORS_ORIGIN || 'http://localhost:3001']
+}));
 ```
 
 Create a `.env` file:

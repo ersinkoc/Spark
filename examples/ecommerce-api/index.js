@@ -21,19 +21,19 @@ if (!sessionSecret) {
 
 // Create application
 const app = new Spark({
-  port: process.env.PORT || 3000,
-  security: {
-    cors: {
-      origin: process.env.CORS_ORIGIN || 'http://localhost:3001',
-      credentials: true
-    },
-    csrf: true,
-    rateLimit: {
-      max: 100,
-      windowMs: 60000
-    }
-  }
+  port: process.env.PORT || 3000
 });
+
+// Security middleware (constructor options do not enable these)
+app.use(require('../../src/middleware/security')());
+app.use(require('../../src/middleware/cors')({
+  origin: [process.env.CORS_ORIGIN || 'http://localhost:3001'],
+  credentials: true
+}));
+app.use(require('../../src/middleware/rate-limit')({
+  max: 100,
+  windowMs: 60000
+}));
 
 // Middleware
 app.use(require('../../src/middleware/logger')({

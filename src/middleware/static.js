@@ -1,22 +1,27 @@
 'use strict';
 
+/**
+ * @fileoverview Static file serving middleware for Spark Framework
+ * @since 1.0.0
+ */
+
 const fs = require('fs');
 const path = require('path');
 const { promisify } = require('util');
 const crypto = require('crypto');
 
 const stat = promisify(fs.stat);
-const readFile = promisify(fs.readFile);
-const readdir = promisify(fs.readdir);
 
 // SECURITY: File operation timeout to prevent hanging on slow/malicious filesystems
 const FILE_OPERATION_TIMEOUT = 5000; // 5 seconds
 
 /**
- * Wraps a promise with a timeout to prevent indefinite hangs
+ * Reject a promise that does not settle in time.
+ *
  * @param {Promise} promise - Promise to wrap
- * @param {number} timeout - Timeout in milliseconds
- * @returns {Promise} Promise that rejects on timeout
+ * @param {number} [timeout] - Timeout in milliseconds
+ * @returns {Promise}
+ * @private
  */
 function withTimeout(promise, timeout = FILE_OPERATION_TIMEOUT) {
   let timeoutId;
@@ -25,7 +30,6 @@ function withTimeout(promise, timeout = FILE_OPERATION_TIMEOUT) {
     timeoutId = setTimeout(() => reject(new Error('File operation timeout')), timeout);
   });
 
-  // BUG FIX: Clear timeout when promise resolves to prevent resource leak
   return Promise.race([
     promise.finally(() => clearTimeout(timeoutId)),
     timeoutPromise
@@ -35,23 +39,61 @@ function withTimeout(promise, timeout = FILE_OPERATION_TIMEOUT) {
 const DEFAULT_MAX_AGE = 0;
 const DEFAULT_INDEX = ['index.html'];
 
+/**
+ * Create a static file serving middleware.
+ *
+ * Files are streamed (with backpressure) rather than buffered in memory.
+ * Requests that try to leave `root` (`..`, encoded `%2e%2e%2f`, null bytes)
+ * never reach the filesystem. Any path segment starting with a dot (for
+ * example `/.git/config` or `/.env`) is treated according to `dotfiles`.
+ *
+ * @param {string} root - Directory to serve
+ * @param {Object} [options={}] - Options
+ * @param {number} [options.maxAge=0] - Cache-Control max-age in seconds
+ * @param {string|string[]} [options.index=['index.html']] - Directory index files (false to disable)
+ * @param {string} [options.dotfiles='ignore'] - 'ignore' (404), 'deny' (403) or 'allow'
+ * @param {boolean} [options.hidden=false] - Legacy alias for `dotfiles: 'allow'`
+ * @param {boolean} [options.etag=true] - Send ETag and honour If-None-Match
+ * @param {boolean} [options.lastModified=true] - Send Last-Modified and honour If-Modified-Since
+ * @param {string[]} [options.extensions=[]] - Extensions to try when the file is missing
+ * @param {boolean} [options.fallthrough=true] - Call next() instead of replying 404/403 for missing or rejected paths
+ * @param {boolean} [options.redirect=true] - Redirect directories to a trailing slash
+ * @param {Function} [options.setHeaders] - Called as setHeaders(ctx, fileName, stats)
+ * @returns {Function} Middleware
+ *
+ * @example
+ * app.use(staticFiles('./public', { maxAge: 3600 }));
+ */
 function staticFiles(root, options = {}) {
   const opts = {
+    ...options,
     root: path.resolve(root),
     maxAge: options.maxAge || DEFAULT_MAX_AGE,
-    index: options.index || DEFAULT_INDEX,
-    hidden: options.hidden || false,
-    dotfiles: options.dotfiles || 'ignore',
+    index: options.index === false ? [] : [].concat(options.index || DEFAULT_INDEX),
+    dotfiles: options.hidden ? 'allow' : (options.dotfiles || 'ignore'),
     etag: options.etag !== false,
     lastModified: options.lastModified !== false,
     extensions: options.extensions || [],
     fallthrough: options.fallthrough !== false,
     redirect: options.redirect !== false,
-    setHeaders: options.setHeaders,
-    ...options
+    setHeaders: options.setHeaders
   };
 
-  const cache = new Map();
+  const rootWithSep = opts.root.endsWith(path.sep) ? opts.root : opts.root + path.sep;
+
+  const notFound = (ctx, next) => {
+    if (opts.fallthrough) {
+      return next();
+    }
+    return ctx.status(404).json({ error: 'Not Found' });
+  };
+
+  const forbidden = (ctx, next) => {
+    if (opts.fallthrough) {
+      return next();
+    }
+    return ctx.status(403).json({ error: 'Forbidden' });
+  };
 
   return async (ctx, next) => {
     if (ctx.method !== 'GET' && ctx.method !== 'HEAD') {
@@ -60,233 +102,217 @@ function staticFiles(root, options = {}) {
 
     let pathname;
     try {
-      // BUG FIX: Decode URL encoding to catch encoded path traversal attempts
-      // Decode twice to catch double-encoded attacks like %252e%252e
       pathname = decodeURIComponent(ctx.path);
-      // Second decode to catch double encoding
-      try {
-        const doubleDecoded = decodeURIComponent(pathname);
-        if (doubleDecoded !== pathname) {
-          pathname = doubleDecoded;
-        }
-      } catch (e) {
-        // Single decode is fine, continue
-      }
     } catch (e) {
       return ctx.status(400).json({ error: 'Invalid URL encoding' });
     }
 
-    // BUG FIX: Check for traversal patterns AFTER decoding
-    // This catches URL-encoded traversal like %2e%2e
-    if (pathname.includes('..') || pathname.includes('\0') || pathname.includes('%2e') || pathname.includes('%2E')) {
-      if (opts.fallthrough) {
-        return next();
-      }
-      return ctx.status(403).json({ error: 'Forbidden' });
-    }
-
-    // Normalize the path to prevent directory traversal
-    const normalizedPath = path.normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, '');
-
-    const filePath = path.join(opts.root, normalizedPath);
-    
-    // Ensure the resolved path is within the root directory
-    if (!filePath.startsWith(opts.root)) {
-      if (opts.fallthrough) {
-        return next();
-      }
-      return ctx.status(403).json({ error: 'Forbidden' });
-    }
-    
+    // A second decoding pass only serves to detect double-encoded traversal
+    // (%252e%252e%252f); the file is looked up with the single-decoded path.
+    let doubleDecoded = pathname;
     try {
-      // SECURITY: Add timeout to prevent hanging on slow/malicious filesystems
-      const stats = await withTimeout(stat(filePath));
-      
-      if (stats.isDirectory()) {
-        return await handleDirectory(ctx, filePath, opts, next);
+      doubleDecoded = decodeURIComponent(pathname);
+    } catch (e) {
+      // not double-encoded
+    }
+
+    if (isTraversal(pathname) || isTraversal(doubleDecoded)) {
+      return forbidden(ctx, next);
+    }
+
+    const relativePath = path.normalize(pathname).replace(/^[/\\]+/, '');
+    const filePath = path.join(opts.root, relativePath);
+
+    // Ensure the resolved path is within the root directory
+    if (filePath !== opts.root && !filePath.startsWith(rootWithSep)) {
+      return forbidden(ctx, next);
+    }
+
+    // Dot segments anywhere in the path (/.git/config, /.env, /a/.ssh/key)
+    if (opts.dotfiles !== 'allow' && hasDotSegment(relativePath)) {
+      if (opts.dotfiles === 'deny') {
+        return ctx.status(403).json({ error: 'Forbidden' });
       }
-      
-      if (stats.isFile()) {
-        return await sendFile(ctx, filePath, stats, opts);
-      }
-      
+      return notFound(ctx, next);
+    }
+
+    let stats;
+    try {
+      stats = await withTimeout(stat(filePath));
     } catch (error) {
-      if (error.code === 'ENOENT') {
-        return await tryExtensions(ctx, filePath, opts, next);
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+        return tryExtensions(ctx, filePath, opts, () => notFound(ctx, next));
       }
-      
       if (opts.fallthrough) {
         return next();
       }
-      
       return ctx.status(500).json({ error: 'Internal Server Error' });
     }
 
-    if (opts.fallthrough) {
-      return next();
+    if (stats.isDirectory()) {
+      return handleDirectory(ctx, filePath, opts, () => notFound(ctx, next));
     }
-    
-    ctx.status(404).json({ error: 'Not Found' });
+
+    if (stats.isFile()) {
+      return sendFile(ctx, filePath, stats, opts);
+    }
+
+    return notFound(ctx, next);
   };
 }
 
-async function handleDirectory(ctx, dirPath, opts, next) {
+/**
+ * Whether a decoded path tries to escape the root.
+ *
+ * @param {string} pathname - Decoded request path
+ * @returns {boolean}
+ * @private
+ */
+function isTraversal(pathname) {
+  return pathname.includes('\0') ||
+    pathname.split(/[/\\]/).some(segment => segment === '..');
+}
+
+/**
+ * Whether any segment of a relative path starts with a dot.
+ *
+ * @param {string} relativePath - Path relative to the root
+ * @returns {boolean}
+ * @private
+ */
+function hasDotSegment(relativePath) {
+  return relativePath.split(/[/\\]/).some(segment => segment.length > 1 && segment.startsWith('.'));
+}
+
+async function handleDirectory(ctx, dirPath, opts, notFound) {
   if (opts.redirect && !ctx.path.endsWith('/')) {
-    // Using string concatenation for URL paths (not filesystem paths)
-    const redirectPath = `${ctx.path}/`;
-    return ctx.redirect(redirectPath);
+    const base = ctx.mountpath ? `${ctx.mountpath}${ctx.path}` : ctx.path;
+    return ctx.redirect(`${base}/`);
   }
 
   for (const indexFile of opts.index) {
     const indexPath = path.join(dirPath, indexFile);
-
     try {
-      // SECURITY: Add timeout to prevent hanging on slow/malicious filesystems
       const stats = await withTimeout(stat(indexPath));
       if (stats.isFile()) {
-        return await sendFile(ctx, indexPath, stats, opts);
+        return sendFile(ctx, indexPath, stats, opts);
       }
     } catch (error) {
       continue;
     }
   }
 
-  if (opts.fallthrough) {
-    return next();
-  }
-  
-  ctx.status(404).json({ error: 'Not Found' });
+  return notFound();
 }
 
-async function tryExtensions(ctx, filePath, opts, next) {
+async function tryExtensions(ctx, filePath, opts, notFound) {
   for (const ext of opts.extensions) {
-    const extPath = filePath + ext;
-
+    const extPath = filePath + (ext.startsWith('.') ? ext : `.${ext}`);
     try {
-      // SECURITY: Add timeout to prevent hanging on slow/malicious filesystems
       const stats = await withTimeout(stat(extPath));
       if (stats.isFile()) {
-        return await sendFile(ctx, extPath, stats, opts);
+        return sendFile(ctx, extPath, stats, opts);
       }
     } catch (error) {
       continue;
     }
   }
 
-  if (opts.fallthrough) {
-    return next();
+  return notFound();
+}
+
+/**
+ * Whether the client's cached copy is still valid.
+ *
+ * @private
+ */
+function isNotModified(ctx, etag, stats, opts) {
+  const ifNoneMatch = ctx.get('if-none-match');
+  if (ifNoneMatch && opts.etag) {
+    const tags = ifNoneMatch.split(',').map(tag => tag.trim().replace(/^W\//, ''));
+    return tags.includes('*') || tags.includes(etag);
   }
-  
-  ctx.status(404).json({ error: 'Not Found' });
+
+  const ifModifiedSince = ctx.get('if-modified-since');
+  if (ifModifiedSince && opts.lastModified) {
+    const since = Date.parse(ifModifiedSince);
+    return !Number.isNaN(since) && Math.floor(stats.mtime.getTime() / 1000) * 1000 <= since;
+  }
+
+  return false;
 }
 
 async function sendFile(ctx, filePath, stats, opts) {
-  const basename = path.basename(filePath);
-  
-  if (!opts.hidden && basename.startsWith('.')) {
-    if (opts.dotfiles === 'deny') {
-      return ctx.status(403).json({ error: 'Forbidden' });
-    } else if (opts.dotfiles === 'ignore') {
-      return ctx.status(404).json({ error: 'Not Found' });
-    }
-  }
-
   const contentType = getContentType(filePath);
   ctx.set('Content-Type', contentType);
-  ctx.set('Content-Length', stats.size);
+  ctx.set('Accept-Ranges', 'bytes');
 
   if (opts.lastModified) {
     ctx.set('Last-Modified', stats.mtime.toUTCString());
   }
 
+  const etag = generateETag(stats);
   if (opts.etag) {
-    const etag = generateETag(stats);
     ctx.set('ETag', etag);
-    
-    if (ctx.get('if-none-match') === etag) {
-      return ctx.status(304).end();
-    }
   }
 
   if (opts.maxAge) {
-    const cacheControl = `public, max-age=${opts.maxAge}`;
-    ctx.set('Cache-Control', cacheControl);
+    ctx.set('Cache-Control', `public, max-age=${opts.maxAge}`);
   }
 
-  const range = ctx.get('range');
-  if (range) {
-    return await sendRangeFile(ctx, filePath, stats, range);
-  }
-
-  // SECURITY FIX (BUG-SEC-003): Prevent information disclosure by only exposing filename
-  // BUG FIX (BUG-FUNC-017): Wrap callback in try-catch to prevent uncaught errors
   if (opts.setHeaders) {
     try {
-      // Only expose the basename to prevent filesystem path disclosure
-      // If developers need the full path, they can use ctx.path
-      const safeFileName = path.basename(filePath);
-      opts.setHeaders(ctx, safeFileName, stats);
+      opts.setHeaders(ctx, path.basename(filePath), stats);
     } catch (error) {
-      // Log error but don't expose details to client
       console.error('Error in setHeaders callback:', error.message);
-      // Continue serving the file even if setHeaders fails
     }
   }
 
-  if (ctx.method === 'HEAD') {
-    return ctx.status(200).end();
+  if (isNotModified(ctx, etag, stats, opts)) {
+    ctx.removeHeader('Content-Type');
+    return ctx.status(304).end();
   }
 
-  try {
-    // SECURITY: Add timeout to prevent hanging on slow/malicious filesystems
-    const content = await withTimeout(readFile(filePath));
-    ctx.status(200).send(content);
-  } catch (error) {
-    if (error.message === 'File operation timeout') {
-      ctx.status(504).json({ error: 'Gateway Timeout' });
+  let start = 0;
+  let end = stats.size - 1;
+
+  const rangeHeader = ctx.get('range');
+  if (rangeHeader) {
+    const ranges = parseRange(stats.size, rangeHeader);
+    if (ranges === null) {
+      // Not a byte range we understand: send the whole file
+    } else if (ranges.length !== 1) {
+      ctx.set('Content-Range', `bytes */${stats.size}`);
+      return ctx.status(416).json({ error: 'Range Not Satisfiable' });
     } else {
-      ctx.status(500).json({ error: 'Internal Server Error' });
+      start = ranges[0].start;
+      end = ranges[0].end;
+      ctx.set('Content-Range', `bytes ${start}-${end}/${stats.size}`);
+      ctx.status(206);
     }
-  }
-}
-
-async function sendRangeFile(ctx, filePath, stats, rangeHeader) {
-  const ranges = parseRange(stats.size, rangeHeader);
-  
-  if (!ranges || ranges.length === 0) {
-    ctx.set('Content-Range', `bytes */${stats.size}`);
-    return ctx.status(416).json({ error: 'Range Not Satisfiable' });
-  }
-
-  if (ranges.length === 1) {
-    const range = ranges[0];
-    const start = range.start;
-    const end = range.end;
-    const chunkSize = end - start + 1;
-
-    ctx.set('Content-Range', `bytes ${start}-${end}/${stats.size}`);
-    ctx.set('Content-Length', chunkSize);
-    ctx.set('Accept-Ranges', 'bytes');
-    ctx.status(206);
-
-    const stream = fs.createReadStream(filePath, { start, end });
-
-    // SECURITY: Attach error handler BEFORE piping to prevent unhandled stream errors
-    stream.on('error', (error) => {
-      console.error('Error streaming range file:', error);
-      if (!ctx.headersSent) {
-        ctx.status(500).json({ error: 'Internal Server Error' });
-      } else {
-        ctx.res.destroy();
-      }
-    });
-
-    stream.pipe(ctx.res);
   } else {
-    ctx.status(416).json({ error: 'Multiple ranges not supported' });
+    ctx.status(200);
   }
+
+  const length = stats.size === 0 ? 0 : end - start + 1;
+  ctx.set('Content-Length', length);
+
+  if (ctx.method === 'HEAD' || length === 0) {
+    return ctx.end();
+  }
+
+  return ctx.stream(fs.createReadStream(filePath, { start, end }));
 }
 
+/**
+ * Parse a Range header.
+ *
+ * @param {number} size - File size
+ * @param {string} rangeHeader - Range header value
+ * @returns {Array<{start: number, end: number}>|null} Satisfiable ranges, or
+ *   null when the header is not a byte range
+ * @private
+ */
 function parseRange(size, rangeHeader) {
   if (!rangeHeader || !rangeHeader.startsWith('bytes=')) {
     return null;
@@ -296,26 +322,24 @@ function parseRange(size, rangeHeader) {
   const parts = rangeHeader.slice(6).split(',');
 
   for (const part of parts) {
-    const [start, end] = part.trim().split('-');
-    const startNum = parseInt(start, 10);
-    const endNum = parseInt(end, 10);
-
-    if (isNaN(startNum) && isNaN(endNum)) {
+    const match = /^\s*(\d*)\s*-\s*(\d*)\s*$/.exec(part);
+    if (!match || (match[1] === '' && match[2] === '')) {
       continue;
     }
 
-    if (isNaN(startNum)) {
+    if (match[1] === '') {
       // Suffix range: last N bytes
-      ranges.push({ start: Math.max(0, size - endNum), end: size - 1 });
-    } else if (isNaN(endNum)) {
-      // Open-ended range: from start to end
-      ranges.push({ start: startNum, end: size - 1 });
-    } else {
-      // SECURITY: Validate that start <= end to prevent invalid ranges
-      if (startNum > endNum) {
-        continue; // Skip invalid range
+      const suffix = parseInt(match[2], 10);
+      if (suffix > 0 && size > 0) {
+        ranges.push({ start: Math.max(0, size - suffix), end: size - 1 });
       }
-      ranges.push({ start: startNum, end: Math.min(endNum, size - 1) });
+      continue;
+    }
+
+    const start = parseInt(match[1], 10);
+    const end = match[2] === '' ? size - 1 : Math.min(parseInt(match[2], 10), size - 1);
+    if (start <= end && start < size) {
+      ranges.push({ start, end });
     }
   }
 
@@ -324,22 +348,24 @@ function parseRange(size, rangeHeader) {
 
 function getContentType(filePath) {
   const ext = path.extname(filePath).toLowerCase();
-  
+
   const mimeTypes = {
-    '.html': 'text/html',
-    '.htm': 'text/html',
-    '.js': 'application/javascript',
-    '.css': 'text/css',
-    '.json': 'application/json',
+    '.html': 'text/html; charset=utf-8',
+    '.htm': 'text/html; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.mjs': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
     '.gif': 'image/gif',
+    '.webp': 'image/webp',
     '.svg': 'image/svg+xml',
     '.ico': 'image/x-icon',
     '.pdf': 'application/pdf',
-    '.txt': 'text/plain',
-    '.md': 'text/markdown',
+    '.txt': 'text/plain; charset=utf-8',
+    '.md': 'text/markdown; charset=utf-8',
     '.xml': 'application/xml',
     '.zip': 'application/zip',
     '.tar': 'application/x-tar',
@@ -351,22 +377,27 @@ function getContentType(filePath) {
     '.woff': 'font/woff',
     '.woff2': 'font/woff2',
     '.ttf': 'font/ttf',
-    '.otf': 'font/otf'
+    '.otf': 'font/otf',
+    '.wasm': 'application/wasm'
   };
 
   return mimeTypes[ext] || 'application/octet-stream';
 }
 
 function generateETag(stats) {
-  // SECURITY: Use SHA-256 instead of MD5 for cryptographic strength
-  // MD5 is vulnerable to collision attacks
   const hash = crypto.createHash('sha256');
   hash.update(stats.size.toString());
   hash.update(stats.mtime.getTime().toString());
-  // Use first 32 chars of hex for reasonable ETag length
   return `"${hash.digest('hex').substring(0, 32)}"`;
 }
 
+/**
+ * Alias of staticFiles
+ *
+ * @param {string} root - Directory to serve
+ * @param {Object} [options] - Options
+ * @returns {Function} Middleware
+ */
 function serveStatic(root, options) {
   return staticFiles(root, options);
 }

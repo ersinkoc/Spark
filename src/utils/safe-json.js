@@ -9,6 +9,7 @@
  * @param {Object} options - Parsing options
  * @param {number} options.maxDepth - Maximum nesting depth (default: 20)
  * @param {number} options.maxSize - Maximum JSON string size in bytes (default: 1MB)
+ * @param {Function} [options.reviver] - JSON.parse reviver
  * @returns {*} Parsed JSON object
  * @throws {Error} If validation fails or parsing errors
  */
@@ -69,7 +70,7 @@ function safeJSONParse(text, options = {}) {
 
   // Parse the JSON after validation
   try {
-    return JSON.parse(text);
+    return options.reviver ? JSON.parse(text, options.reviver) : JSON.parse(text);
   } catch (error) {
     throw new Error(`Invalid JSON: ${error.message}`);
   }

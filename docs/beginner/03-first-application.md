@@ -170,7 +170,7 @@ To handle JSON in POST requests, we need to add body parser middleware:
 
 ```javascript
 // Add this near the top, after creating the app
-const bodyParser = require('@oxog/spark/middleware/body-parser');
+const { bodyParser } = require('@oxog/spark');
 
 app.use(bodyParser());
 ```
@@ -373,7 +373,7 @@ Here's your complete `server.js` file:
 
 ```javascript
 const { Spark } = require('@oxog/spark');
-const bodyParser = require('@oxog/spark/middleware/body-parser');
+const { bodyParser } = require('@oxog/spark');
 
 const app = new Spark();
 

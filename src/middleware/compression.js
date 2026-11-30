@@ -1,6 +1,7 @@
 'use strict';
 
 const zlib = require('zlib');
+const { appendVary } = require('./cors');
 const { promisify } = require('util');
 
 const gzip = promisify(zlib.gzip);
@@ -12,14 +13,16 @@ const DEFAULT_LEVEL = 6;
 
 function compression(options = {}) {
   const opts = {
-    threshold: options.threshold || DEFAULT_THRESHOLD,
+    ...options,
+    threshold: options.threshold !== undefined ? options.threshold : DEFAULT_THRESHOLD,
     level: options.level || DEFAULT_LEVEL,
     chunkSize: options.chunkSize || 16 * 1024,
     windowBits: options.windowBits || 15,
     memLevel: options.memLevel || 8,
     strategy: options.strategy || zlib.constants.Z_DEFAULT_STRATEGY,
     filter: options.filter || shouldCompress,
-    ...options
+    // Encodings this middleware may produce, in order of preference
+    encodings: options.encodings || (options.algorithm ? [options.algorithm] : ['br', 'gzip', 'deflate'])
   };
 
   return async (ctx, next) => {
@@ -38,13 +41,21 @@ async function compressResponse(body, opts, originalSend) {
     return originalSend.call(this, body);
   }
 
+  if (body === null || body === undefined || this.getHeader('content-encoding') ||
+      this.method === 'HEAD' || this.statusCode === 204 || this.statusCode === 304) {
+    return originalSend.call(this, body);
+  }
+
   const shouldCompress = opts.filter(this, body);
   if (!shouldCompress) {
     return originalSend.call(this, body);
   }
 
+  // The response depends on Accept-Encoding whether or not it is compressed
+  appendVary(this, 'Accept-Encoding');
+
   const acceptEncoding = this.get('accept-encoding') || '';
-  const encoding = getPreferredEncoding(acceptEncoding);
+  const encoding = getPreferredEncoding(acceptEncoding, opts.encodings);
   
   if (!encoding) {
     return originalSend.call(this, body);
@@ -61,7 +72,6 @@ async function compressResponse(body, opts, originalSend) {
 
     this.set('Content-Encoding', encoding);
     this.set('Content-Length', compressed.length);
-    this.set('Vary', 'Accept-Encoding');
 
     return originalSend.call(this, compressed);
   } catch (error) {
@@ -70,7 +80,8 @@ async function compressResponse(body, opts, originalSend) {
 }
 
 function shouldCompress(ctx, body) {
-  const contentType = ctx.get('content-type');
+  // The response Content-Type (not the request's) decides compressibility
+  const contentType = ctx.getHeader('content-type');
   
   if (!contentType) {
     return false;
@@ -89,21 +100,15 @@ function shouldCompress(ctx, body) {
   return compressibleTypes.some(type => contentType.includes(type));
 }
 
-function getPreferredEncoding(acceptEncoding) {
+function getPreferredEncoding(acceptEncoding, allowed = ['br', 'gzip', 'deflate']) {
   const encodings = parseAcceptEncoding(acceptEncoding);
-  
-  if (encodings.br && encodings.br.q > 0) {
-    return 'br';
+
+  for (const name of allowed) {
+    if (encodings[name] && encodings[name].q > 0) {
+      return name;
+    }
   }
-  
-  if (encodings.gzip && encodings.gzip.q > 0) {
-    return 'gzip';
-  }
-  
-  if (encodings.deflate && encodings.deflate.q > 0) {
-    return 'deflate';
-  }
-  
+
   return null;
 }
 
@@ -158,24 +163,15 @@ async function compressBuffer(buffer, encoding, opts) {
 }
 
 function gzipCompression(options) {
-  return compression({ ...options, filter: (ctx, body) => {
-    const acceptEncoding = ctx.get('accept-encoding') || '';
-    return acceptEncoding.includes('gzip') && shouldCompress(ctx, body);
-  }});
+  return compression({ ...options, encodings: ['gzip'] });
 }
 
 function deflateCompression(options) {
-  return compression({ ...options, filter: (ctx, body) => {
-    const acceptEncoding = ctx.get('accept-encoding') || '';
-    return acceptEncoding.includes('deflate') && shouldCompress(ctx, body);
-  }});
+  return compression({ ...options, encodings: ['deflate'] });
 }
 
 function brotliCompression(options) {
-  return compression({ ...options, filter: (ctx, body) => {
-    const acceptEncoding = ctx.get('accept-encoding') || '';
-    return acceptEncoding.includes('br') && shouldCompress(ctx, body);
-  }});
+  return compression({ ...options, encodings: ['br'] });
 }
 
 module.exports = compression;

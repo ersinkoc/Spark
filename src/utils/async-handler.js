@@ -64,14 +64,13 @@ function errorHandler(errOrCtx, ctxOrNext, next) {
     // Log error for debugging
     console.error('Error handler caught:', err);
     
-    // Set status code
-    const status = err.status || err.statusCode || 500;
+    const raw = Number(err && (err.status || err.statusCode));
+    const status = Number.isInteger(raw) && raw >= 400 && raw <= 599 ? raw : 500;
     ctx.status(status);
-    
+
     handleErrorResponse(err, ctx, status);
   } else {
     // This is regular middleware (ctx, next)
-    const ctx = errOrCtx;
     const nextFn = ctxOrNext;
     
     // Just pass through - this shouldn't normally happen
@@ -80,28 +79,27 @@ function errorHandler(errOrCtx, ctxOrNext, next) {
 }
 
 function handleErrorResponse(err, ctx, status) {
-  // Prepare error response
-  const isDevelopment = process.env.NODE_ENV !== 'production';
+  // Same exposure rules as the application error handler: messages of 5xx
+  // errors and stack traces are only sent when NODE_ENV is 'development'.
+  const isDevelopment = process.env.NODE_ENV === 'development';
+  const exposeDetails = status < 500 || isDevelopment;
   const errorResponse = {
-    error: err.message || 'Internal Server Error',
-    status: status
+    error: exposeDetails ? (err.message || 'Internal Server Error') : 'Internal Server Error',
+    status
   };
-  
-  // Add stack trace in development
-  if (isDevelopment) {
+
+  if (isDevelopment && process.env.EXPOSE_STACK_TRACES !== 'false') {
     errorResponse.stack = err.stack;
   }
-  
-  // Add any additional error properties
-  if (err.code) {
+
+  if (err.code && exposeDetails) {
     errorResponse.code = err.code;
   }
-  
-  if (err.details) {
+
+  if (err.details && exposeDetails) {
     errorResponse.details = err.details;
   }
-  
-  // Send error response
+
   ctx.json(errorResponse);
 }
 

@@ -11,6 +11,8 @@ const Layer = require('./layer');
 const Route = require('./route');
 const { SafeRegexCache } = require('../utils/regex-validator');
 
+const { pathToRegExp, matchPath } = Layer;
+
 /**
  * Router class for managing HTTP routes and middleware
  * 
@@ -76,11 +78,17 @@ class Router {
      * @type {Object}
      * @private
      */
-    this.options = {
-      caseSensitive: false,
-      strict: false,
-      ...options
+    const config = {
+      ...options,
+      caseSensitive: Boolean(options.caseSensitive !== undefined ? options.caseSensitive : options.sensitive),
+      strict: Boolean(options.strict)
     };
+    // Also callable as router.options(path, ...handlers): a plain property
+    // would hide the options() route method.
+    this.options = Object.assign(
+      (path, ...handlers) => Router.prototype.options.call(this, path, ...handlers),
+      config
+    );
     
     /**
      * Array of route layers (middleware and routes)
@@ -143,12 +151,20 @@ class Router {
     }
 
     for (const handler of handlers) {
+      // Accept mounted routers as well as middleware functions
+      const fn = handler && typeof handler === 'object' && typeof handler.handle === 'function'
+        ? (ctx, next) => handler.handle(ctx, next)
+        : handler;
+      if (typeof fn !== 'function') {
+        throw new TypeError('router.use() requires middleware functions or routers');
+      }
+
       const layer = new Layer(path, {
         sensitive: this.options.caseSensitive,
         strict: this.options.strict,
         end: false
-      }, handler, this);
-      
+      }, fn, this);
+
       this.stack.push(layer);
     }
 
@@ -160,7 +176,7 @@ class Router {
    * 
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
-   * @returns {Route} The created route object
+   * @returns {Router} The router instance for method chaining
    * 
    * @since 1.0.0
    * 
@@ -177,7 +193,8 @@ class Router {
    * });
    */
   get(path, ...handlers) {
-    return this.route(path, 'GET', ...handlers);
+    this.route(path, 'GET', ...handlers);
+    return this;
   }
 
   /**
@@ -185,7 +202,7 @@ class Router {
    * 
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
-   * @returns {Route} The created route object
+   * @returns {Router} The router instance for method chaining
    * 
    * @since 1.0.0
    * 
@@ -196,7 +213,8 @@ class Router {
    * });
    */
   post(path, ...handlers) {
-    return this.route(path, 'POST', ...handlers);
+    this.route(path, 'POST', ...handlers);
+    return this;
   }
 
   /**
@@ -204,7 +222,7 @@ class Router {
    * 
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
-   * @returns {Route} The created route object
+   * @returns {Router} The router instance for method chaining
    * 
    * @since 1.0.0
    * 
@@ -216,7 +234,8 @@ class Router {
    * });
    */
   put(path, ...handlers) {
-    return this.route(path, 'PUT', ...handlers);
+    this.route(path, 'PUT', ...handlers);
+    return this;
   }
 
   /**
@@ -224,7 +243,7 @@ class Router {
    * 
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
-   * @returns {Route} The created route object
+   * @returns {Router} The router instance for method chaining
    * 
    * @since 1.0.0
    * 
@@ -236,7 +255,8 @@ class Router {
    * });
    */
   delete(path, ...handlers) {
-    return this.route(path, 'DELETE', ...handlers);
+    this.route(path, 'DELETE', ...handlers);
+    return this;
   }
 
   /**
@@ -244,7 +264,7 @@ class Router {
    * 
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
-   * @returns {Route} The created route object
+   * @returns {Router} The router instance for method chaining
    * 
    * @since 1.0.0
    * 
@@ -256,7 +276,8 @@ class Router {
    * });
    */
   patch(path, ...handlers) {
-    return this.route(path, 'PATCH', ...handlers);
+    this.route(path, 'PATCH', ...handlers);
+    return this;
   }
 
   /**
@@ -264,7 +285,7 @@ class Router {
    * 
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
-   * @returns {Route} The created route object
+   * @returns {Router} The router instance for method chaining
    * 
    * @since 1.0.0
    * 
@@ -275,7 +296,8 @@ class Router {
    * });
    */
   head(path, ...handlers) {
-    return this.route(path, 'HEAD', ...handlers);
+    this.route(path, 'HEAD', ...handlers);
+    return this;
   }
 
   /**
@@ -283,7 +305,7 @@ class Router {
    * 
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
-   * @returns {Route} The created route object
+   * @returns {Router} The router instance for method chaining
    * 
    * @since 1.0.0
    * 
@@ -294,7 +316,8 @@ class Router {
    * });
    */
   options(path, ...handlers) {
-    return this.route(path, 'OPTIONS', ...handlers);
+    this.route(path, 'OPTIONS', ...handlers);
+    return this;
   }
 
   /**
@@ -302,7 +325,7 @@ class Router {
    * 
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
-   * @returns {Route} The created route object
+   * @returns {Router} The router instance for method chaining
    * 
    * @since 1.0.0
    * 
@@ -313,7 +336,8 @@ class Router {
    * });
    */
   all(path, ...handlers) {
-    return this.route(path, null, ...handlers);
+    this.route(path, null, ...handlers);
+    return this;
   }
 
   /**
@@ -325,7 +349,7 @@ class Router {
    * @param {string} path - Route path pattern
    * @param {string|null} method - HTTP method or null for all methods
    * @param {...Function} handlers - Route handler functions
-   * @returns {Route} The created route object
+   * @returns {Router} The router instance for method chaining
    * 
    * @private
    * @since 1.0.0
@@ -397,50 +421,62 @@ class Router {
    * 
    * @since 1.0.0
    */
-  async handle(ctx, next) {
-    let layerError = null;
-    let layerIndex = 0;
+  async handle(ctx, done) {
+    const originalPath = ctx.path;
+    let index = 0;
 
-    const nextLayer = async (error) => {
+    const next = async (error) => {
+      // Undo prefix stripping done for a previous middleware layer
+      ctx.path = originalPath;
+
+      // Errors skip the remaining layers and propagate to the caller
       if (error) {
-        layerError = error;
+        return done(error);
       }
 
-      if (layerIndex >= this.stack.length) {
-        return next(layerError);
-      }
+      while (index < this.stack.length) {
+        const layer = this.stack[index++];
 
-      const layer = this.stack[layerIndex++];
-      const match = layer.match(ctx.path);
-
-      if (!match) {
-        return nextLayer(layerError);
-      }
-
-      ctx.params = { ...ctx.params, ...match.params };
-
-      if (match.path !== undefined) {
-        ctx.path = match.path;
-      }
-
-      try {
-        await this.processParams(ctx, layer, match.params);
-
-        if (layer.route) {
-          if (layer.route.handles_method(ctx.method)) {
-            await layer.handle(ctx, nextLayer);
-          } else {
-            nextLayer();
-          }
-        } else {
-          await layer.handle(ctx, nextLayer);
+        let match;
+        try {
+          match = layer.match(ctx.path);
+        } catch (err) {
+          return done(err);
         }
-      } catch (err) {
-        nextLayer(err);
+
+        if (!match) {
+          continue;
+        }
+
+        if (layer.route && !layer.route.handles_method(ctx.method)) {
+          continue;
+        }
+
+        ctx.params = { ...ctx.params, ...match.params };
+
+        try {
+          if (await this.processParams(ctx, layer, match.params) === false) {
+            return undefined;
+          }
+
+          if (!layer.route && match.path) {
+            // Middleware mounted at a prefix sees the path below the prefix
+            ctx.path = originalPath.slice(match.path.length) || '/';
+          }
+
+          await layer.handle(ctx, next);
+        } catch (err) {
+          return next(err);
+        } finally {
+          ctx.path = originalPath;
+        }
+        return undefined;
       }
+
+      return done();
     };
 
-    await nextLayer();
+    await next();
   }
 
   /**
@@ -464,13 +500,17 @@ class Router {
 
     for (const [key, value] of Object.entries(params)) {
       if (this.params[key]) {
-        try {
-          await this.params[key](ctx, () => {}, value, key);
-        } catch (error) {
-          throw error;
+        let continued = false;
+        await this.params[key](ctx, () => {
+          continued = true;
+        }, value, key);
+        // A param handler that responded without calling next() ends the request
+        if (!continued && ctx.responded) {
+          return false;
         }
       }
     }
+    return true;
   }
 
   /**
@@ -498,120 +538,20 @@ class Router {
    * Router.pathToRegExp('/users/:id'); // { regexp: /^\/users\/([^/]+)\/?$/, keys: [{ name: 'id', optional: false }] }
    */
   static pathToRegExp(path, options = {}) {
-    const { sensitive = false, strict = false, end = true } = options;
-    
-    if (path instanceof RegExp) {
-      return { regexp: path, keys: [] };
-    }
-
-    if (Array.isArray(path)) {
-      const regexps = path.map(p => Router.pathToRegExp(p, options));
-      return {
-        regexp: new RegExp(`(?:${regexps.map(r => r.regexp.source).join('|')})`, getFlags(options)),
-        keys: regexps.reduce((keys, r) => keys.concat(r.keys), [])
-      };
-    }
-
-    const keys = [];
-    let regexp = path;
-
-    regexp = regexp.replace(/\\\//g, '/');
-
-    // SECURITY FIX: Escape regex special characters before processing parameters
-    // This prevents route injection attacks where special regex chars in paths
-    // could match unintended routes (e.g., /admin.users matching /adminXusers)
-    // Temporarily replace : and * with placeholders to protect them
-    const PARAM_PLACEHOLDER = '\x00PARAM\x00';
-    const WILDCARD_PLACEHOLDER = '\x00WILD\x00';
-
-    regexp = regexp.replace(/:([^(/\\]+)/g, `${PARAM_PLACEHOLDER}$1`);
-    regexp = regexp.replace(/\*([^(/\\]*)/g, `${WILDCARD_PLACEHOLDER}$1`);
-
-    // Escape all regex special characters
-    regexp = regexp.replace(/([.+?^${}()|[\]\\])/g, '\\$1');
-
-    // Restore parameter and wildcard markers and convert to regex groups
-    regexp = regexp.replace(new RegExp(`${PARAM_PLACEHOLDER.replace(/\x00/g, '\\x00')}([^(/\\\\]+)`, 'g'), (match, key) => {
-      keys.push({ name: key, optional: false });
-      return '([^/]+)';
-    });
-
-    regexp = regexp.replace(new RegExp(`${WILDCARD_PLACEHOLDER.replace(/\x00/g, '\\x00')}([^(/\\\\]*)`, 'g'), (match, key) => {
-      keys.push({ name: key || 'wild', optional: false });
-      return '(.*)';
-    });
-
-    if (end) {
-      regexp += strict ? '' : '/?';
-    }
-
-    regexp += end ? '$' : '';
-
-    const flags = getFlags(options);
-    return {
-      regexp: new RegExp(`^${regexp}`, flags),
-      keys
-    };
+    return pathToRegExp(path, options);
   }
 
   /**
-   * Match a path against a regular expression and extract parameters
-   * 
-   * Tests if a path matches the given regular expression and extracts
-   * parameter values based on the provided keys.
-   * 
-   * @param {string} path - The path to match
-   * @param {RegExp} regexp - The regular expression to test against
-   * @param {Array} keys - Array of parameter key objects
-   * @returns {Object|false} Match object with path and params, or false if no match
-   * 
-   * @throws {Error} When URL parameters cannot be decoded
-   * 
-   * @static
-   * @since 1.0.0
-   * 
-   * @example
-   * const { regexp, keys } = Router.pathToRegExp('/users/:id');
-   * const match = Router.match('/users/123', regexp, keys);
-   * // { path: '/users/123', params: { id: '123' } }
+   * Match a path against a compiled pattern
+   *
+   * @param {string} path - Path to match
+   * @param {RegExp} regexp - Compiled pattern
+   * @param {Array} keys - Parameter keys
+   * @returns {false|{path: string, params: Object}} Match result
+   * @throws {Error} 400 error for malformed percent-encoding in a parameter
    */
   static match(path, regexp, keys) {
-    const match = regexp.exec(path);
-    if (!match) return false;
-
-    const params = {};
-    for (let i = 1; i < match.length; i++) {
-      const keyIndex = i - 1;
-
-      // SECURITY: Bounds check to prevent undefined access
-      if (keyIndex >= keys.length) {
-        console.warn(`Router match: More capture groups (${match.length - 1}) than keys (${keys.length})`);
-        break;
-      }
-
-      const key = keys[keyIndex];
-      const value = match[i];
-
-      // Additional safety check
-      if (!key || !key.name) {
-        console.warn(`Router match: Invalid key at index ${keyIndex}`);
-        continue;
-      }
-
-      if (value !== undefined) {
-        try {
-          params[key.name] = decodeURIComponent(value);
-        } catch (error) {
-          // Handle malformed URL parameters
-          throw new Error('Invalid URL parameter');
-        }
-      }
-    }
-
-    return {
-      path: match[0],
-      params
-    };
+    return matchPath(path, regexp, keys);
   }
 
   /**
@@ -637,19 +577,7 @@ class Router {
   group(prefix, callback) {
     const router = new Router(this.options);
     callback(router);
-    
-    this.use(prefix, (ctx, next) => {
-      const originalPath = ctx.path;
-      if (ctx.path.startsWith(prefix)) {
-        ctx.path = ctx.path.slice(prefix.length) || '/';
-      }
-      
-      return router.handle(ctx, () => {
-        ctx.path = originalPath;
-        return next();
-      });
-    });
-    
+    this.use(prefix, router);
     return this;
   }
 
@@ -702,29 +630,10 @@ class Router {
    * // Creates routes: GET /users/, GET /users/:id
    */
   mount(path, router) {
-    this.use(path, (ctx, next) => {
-      return router.handle(ctx, next);
-    });
+    this.use(path, router);
     return this;
   }
 
-  /**
-   * Get all routes (layers with route objects)
-   * 
-   * Returns an array of layers that contain route objects, filtering out
-   * middleware-only layers.
-   * 
-   * @returns {Array} Array of route layers
-   * 
-   * @since 1.0.0
-   * 
-   * @example
-   * const routes = router.routes;
-   * // Console.log removed for production
-   */
-  get routes() {
-    return this.stack.filter(layer => layer.route);
-  }
   
   /**
    * Returns router middleware function
@@ -751,22 +660,36 @@ class Router {
    */
   middleware(prefix) {
     const router = this;
-    return function routerMiddleware(ctx, next) {
-      // If prefix is provided, adjust the path
-      if (prefix && ctx.path.startsWith(prefix)) {
-        const originalPath = ctx.path;
-        ctx.path = ctx.path.slice(prefix.length) || '/';
-        
-        return router.handle(ctx, next).then(() => {
-          ctx.path = originalPath;
-        }).catch(err => {
-          ctx.path = originalPath;
-          throw err;
-        });
+    let normalized = prefix ? (prefix.startsWith('/') ? prefix : `/${prefix}`) : '';
+    while (normalized.length > 1 && normalized.endsWith('/')) {
+      normalized = normalized.slice(0, -1);
+    }
+    if (normalized === '/') {
+      normalized = '';
+    }
+
+    return async function routerMiddleware(ctx, next) {
+      if (!normalized) {
+        return router.handle(ctx, next);
       }
-      return router.handle(ctx, next);
+      if (ctx.path !== normalized && !ctx.path.startsWith(`${normalized}/`)) {
+        return next();
+      }
+
+      const originalPath = ctx.path;
+      ctx.path = originalPath.slice(normalized.length) || '/';
+      try {
+        await router.handle(ctx, (error) => {
+          ctx.path = originalPath;
+          return next(error);
+        });
+      } finally {
+        ctx.path = originalPath;
+      }
+      return undefined;
     };
   }
+
 }
 
 /**
@@ -779,8 +702,5 @@ class Router {
  * @private
  * @since 1.0.0
  */
-function getFlags(options) {
-  return options.sensitive ? '' : 'i';
-}
 
 module.exports = Router;

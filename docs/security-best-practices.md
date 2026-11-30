@@ -4,13 +4,31 @@ This guide covers security best practices when using the Spark Framework.
 
 ## Default Security Settings
 
-The framework comes with secure defaults:
+Secure defaults:
 
-- CORS is disabled by default
-- CSRF protection is enabled
-- Session secrets must be provided
-- Rate limiting is configured
-- Security headers are set
+- The server binds to `127.0.0.1` unless you pass a host
+- `cors()` allows no origin unless you configure one
+- `session()` and `security.csrf()` refuse to start without a secret
+- Error responses hide 5xx messages and stack traces unless `NODE_ENV=development`
+- `ctx.redirect()` refuses external hosts unless `settings.allowedRedirectDomains` lists them
+- `static()` refuses `..`, encoded traversal and null bytes, and hides dotfiles
+
+Nothing is enabled implicitly: add the protections you need as middleware.
+
+```javascript
+const { Spark, security, cors, rateLimit, bodyParser, session } = require('@oxog/spark');
+
+const app = new Spark({ settings: { trustProxy: true } });
+app.use(security());                                   // security headers
+app.use(cors({ origin: ['https://app.example.com'] })); // CORS whitelist
+app.use(rateLimit({ max: 100, windowMs: 60000 }));     // 429 after 100 req/min per IP
+app.use(bodyParser({ limit: '1mb' }));                 // 413 above 1 MB
+app.use(session({ secret: process.env.SESSION_SECRET }));
+app.use(security.csrf({ secret: process.env.CSRF_SECRET }));
+
+app.get('/form', (ctx) => ctx.json({ csrfToken: ctx.csrfToken() }));
+// State-changing requests must send the token in `x-csrf-token` or `_csrf`.
+```
 
 ## Essential Security Measures
 
