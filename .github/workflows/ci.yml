@@ -25,8 +25,13 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
+      # The dev tooling (vitest 4, vite) needs Node 20+; on Node 18 the package
+      # itself is still built and verified by the test:package smoke tests.
       - run: npm run lint
+        if: matrix.node-version != '18.x'
       - run: npm run typecheck
+        if: matrix.node-version != '18.x'
       - run: npm run test:coverage
+        if: matrix.node-version != '18.x'
       - run: npm run build
       - run: npm run test:package
