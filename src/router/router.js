@@ -141,7 +141,7 @@ class Router {
    */
   use(pathOrMiddleware, ...middlewares) {
     let path = '/';
-    let handlers = [];
+    let handlers;
 
     if (typeof pathOrMiddleware === 'string') {
       path = pathOrMiddleware;
@@ -648,6 +648,7 @@ class Router {
    * app.use('/api', router.routes());
    */
   routes() {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- the returned middleware is a plain named function, as in 1.x
     const router = this;
     return function routerMiddleware(ctx, next) {
       return router.handle(ctx, next);
@@ -659,6 +660,7 @@ class Router {
    * @returns {Function} Middleware function
    */
   middleware(prefix) {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- the returned middleware is a plain named function, as in 1.x
     const router = this;
     let normalized = prefix ? (prefix.startsWith('/') ? prefix : `/${prefix}`) : '';
     while (normalized.length > 1 && normalized.endsWith('/')) {

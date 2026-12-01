@@ -803,7 +803,7 @@ class Application extends EventEmitter {
       cluster.fork();
     }
 
-    cluster.on('exit', (worker, code, signal) => {
+    cluster.on('exit', (_worker, _code, _signal) => {
       // Console.log removed for production
       cluster.fork();
     });

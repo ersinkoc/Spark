@@ -10,7 +10,7 @@ const rateLimit = require('../middleware/rate-limit');
 const security = require('../middleware/security');
 const logger = require('../middleware/logger');
 
-function createMiddleware(app) {
+function createMiddleware(_app) {
   return {
     bodyParser: (options) => bodyParser(options),
     cors: (options) => cors(options),
@@ -190,7 +190,7 @@ function createMiddleware(app) {
       };
     },
     
-    etag: (options = {}) => {
+    etag: (_options = {}) => {
       const crypto = require('crypto');
 
       return async (ctx, next) => {

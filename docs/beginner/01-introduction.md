@@ -66,7 +66,7 @@ In this beginner series, you'll learn:
 
 Before starting, you should have:
 
-- **Node.js** (version 14 or higher) installed
+- **Node.js** (version 18 or higher) installed
 - **Basic JavaScript knowledge** (variables, functions, promises)
 - **Command line familiarity** (running npm commands)
 - **Text editor** (VS Code recommended)

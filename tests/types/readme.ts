@@ -3,8 +3,8 @@
 import spark, {
   Spark,
   Router,
-  Context,
-  Middleware,
+  type Context,
+  type Middleware,
   bodyParser,
   cors,
   middleware,

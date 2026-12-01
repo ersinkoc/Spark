@@ -184,7 +184,8 @@ export interface RouterOptions {
   strict?: boolean;
 }
 
-export declare class Route {
+/** Returned by `Router#route()`. The class is not exported at runtime, so it is exported as a type only. */
+declare class Route {
   constructor(path: string);
   path: string;
   get(...handlers: Middleware[]): this;
@@ -196,6 +197,7 @@ export declare class Route {
   options(...handlers: Middleware[]): this;
   all(...handlers: Middleware[]): this;
 }
+export type { Route };
 
 type RouteRegistrar<T> = (path: string | RegExp | Array<string | RegExp>, ...handlers: Middleware[]) => T;
 

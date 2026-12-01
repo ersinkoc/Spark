@@ -4,7 +4,7 @@ A fast, lightweight, and zero-dependency Node.js web framework built for perform
 
 [![npm version](https://badge.fury.io/js/@oxog/spark.svg)](https://badge.fury.io/js/@oxog/spark)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js Version](https://img.shields.io/badge/node-%3E%3D14.0.0-brightgreen)](https://nodejs.org/)
+[![Node.js Version](https://img.shields.io/badge/node-%3E%3D18-brightgreen)](https://nodejs.org/)
 
 ## 🚀 Features
 
@@ -22,7 +22,7 @@ A fast, lightweight, and zero-dependency Node.js web framework built for perform
 
 ### Prerequisites
 
-- Node.js >= 14.0.0
+- Node.js >= 18
 
 ```bash
 npm install @oxog/spark

@@ -129,7 +129,7 @@ function session(options = {}) {
     const sessionId = getSessionId(ctx, opts);
     let session = null;
     let isNew = false;
-    let finalSessionId = null;
+    let finalSessionId;
 
     if (sessionId) {
       session = await opts.store.get(sessionId);

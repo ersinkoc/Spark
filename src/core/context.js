@@ -171,7 +171,7 @@ class Context {
       this.path = '/';
       this.statusCode = 400;
       this.body = { error: 'Invalid URL format' };
-      throw new Error(`Failed to parse URL: ${error.message}`);
+      throw new Error(`Failed to parse URL: ${error.message}`, { cause: error });
     }
 
     /**
@@ -501,7 +501,7 @@ class Context {
     try {
       target = new URL(url, `http://${placeholderHost}`);
     } catch (error) {
-      throw new Error(`Invalid redirect URL: ${error.message}`);
+      throw new Error(`Invalid redirect URL: ${error.message}`, { cause: error });
     }
 
     if (target.hostname !== placeholderHost) {

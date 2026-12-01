@@ -39,7 +39,7 @@ By participating in this project, you agree to abide by our Code of Conduct:
 
 Since @oxog/spark has zero dependencies, setup is straightforward:
 
-1. Ensure you have Node.js >= 14.0.0 installed
+1. Ensure you have Node.js >= 18 installed (20+ for the dev tooling)
 2. Clone the repository
 3. Run the tests to ensure everything works:
    ```bash

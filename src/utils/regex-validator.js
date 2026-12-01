@@ -155,7 +155,7 @@ class SafeRegexCache {
       
       return regex;
     } catch (error) {
-      throw new Error(`Invalid regex pattern: ${error.message}`);
+      throw new Error(`Invalid regex pattern: ${error.message}`, { cause: error });
     }
   }
   

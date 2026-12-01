@@ -4,7 +4,7 @@ This guide covers how to deploy Spark Framework applications.
 
 ## Prerequisites
 
-- Node.js 14.x or higher
+- Node.js 18.x or higher
 - SSL certificate for HTTPS
 - Process manager (PM2 recommended)
 
@@ -59,7 +59,7 @@ pm2 save
     "start": "node dist/index.js"
   },
   "engines": {
-    "node": "14.x"
+    "node": "18.x"
   }
 }
 ```
@@ -67,7 +67,7 @@ pm2 save
 ### Docker
 
 ```dockerfile
-FROM node:14-alpine
+FROM node:18-alpine
 
 WORKDIR /app
 COPY package*.json ./

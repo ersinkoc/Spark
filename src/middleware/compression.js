@@ -79,7 +79,7 @@ async function compressResponse(body, opts, originalSend) {
   }
 }
 
-function shouldCompress(ctx, body) {
+function shouldCompress(ctx, _body) {
   // The response Content-Type (not the request's) decides compressibility
   const contentType = ctx.getHeader('content-type');
   

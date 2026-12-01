@@ -133,7 +133,7 @@ function devLogger(options = {}) {
   };
 
   return logger({
-    format: (tokens, ctx) => {
+    format: (tokens, _ctx) => {
       const method = colorMethod(tokens.method);
       const status = colorStatus(tokens.status);
       const url = tokens.url;
@@ -167,7 +167,7 @@ function requestLogger(options = {}) {
 
 function structuredLogger(options = {}) {
   const opts = {
-    format: (tokens, ctx) => {
+    format: (tokens, _ctx) => {
       const logData = {
         timestamp: new Date().toISOString(),
         method: tokens.method,

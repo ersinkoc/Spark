@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- `engines.node` is now `>=18` (was `>=14.0.0`); CI already tested Node 18 and later only.
+- `"sideEffects": false` is declared, so bundlers can drop unused exports.
+- Errors rethrown from a caught error now carry it as `cause` (`Failed to parse URL`,
+  `Invalid redirect URL`, `Invalid regex pattern`, `Invalid JSON`, `Cannot stringify circular
+  JSON structure`); messages are unchanged.
+
+### Fixed
+- Types: `Route` is exported as a type only. It was declared as an exported class, so
+  `import { Route } from '@oxog/spark'` type-checked but failed at runtime (the class is not
+  a runtime export). Found by Are The Types Wrong.
+
+### Internal
+- Tooling: adopted oxog-standard (ESLint 10 with the shared typescript-eslint config, shared
+  tsconfig base, managed CI for Node 18 to 26 and Trusted Publishing release workflow,
+  packed-archive checks with publint and Are The Types Wrong). Spark stays published as its
+  CommonJS sources without a build step.
+- Lint fixes in `src` without runtime effect: unused callback parameters renamed with a `_`
+  prefix, two dead initial values removed.
+
 ## [1.2.0] - 2026-11-30
 
 This release includes the changes listed under 1.1.2, which was never published

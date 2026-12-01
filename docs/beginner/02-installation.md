@@ -7,7 +7,7 @@ This guide will help you install Spark and set up your development environment.
 Before installing Spark, make sure you have:
 
 ### Node.js
-Spark requires Node.js version 14 or higher.
+Spark requires Node.js version 18 or higher.
 
 **Check your Node.js version:**
 ```bash

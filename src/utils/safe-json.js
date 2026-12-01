@@ -72,7 +72,7 @@ function safeJSONParse(text, options = {}) {
   try {
     return options.reviver ? JSON.parse(text, options.reviver) : JSON.parse(text);
   } catch (error) {
-    throw new Error(`Invalid JSON: ${error.message}`);
+    throw new Error(`Invalid JSON: ${error.message}`, { cause: error });
   }
 }
 
@@ -98,7 +98,7 @@ function safeJSONStringify(value, options = {}) {
   } catch (error) {
     // Handle circular references
     if (error.message && error.message.includes('circular')) {
-      throw new Error('Cannot stringify circular JSON structure');
+      throw new Error('Cannot stringify circular JSON structure', { cause: error });
     }
     throw error;
   }
