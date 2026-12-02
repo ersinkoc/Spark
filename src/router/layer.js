@@ -12,9 +12,11 @@ const WILDCARD_PLACEHOLDER = '\x00WILD\x00';
 /**
  * Compile a path pattern into a regular expression.
  *
- * Supported syntax: named parameters (`/users/:id`), optional parameter
- * segments (`/posts/:id?` matches `/posts` and `/posts/5`) and wildcards
- * (`/files/*`, captured as `wild`). All other characters match literally.
+ * Supported syntax: named parameters (`/users/:id`; names are letters, digits
+ * and `_`, so `/:from-:to` and `/:file.:ext` hold two parameters), optional
+ * parameter segments (`/posts/:id?` matches `/posts` and `/posts/5`) and
+ * wildcards (`/files/*`, captured as `wild`). All other characters match
+ * literally.
  *
  * @param {string|RegExp|Array<string|RegExp>} path - Path pattern
  * @param {Object} [options={}] - Matching options
@@ -54,12 +56,12 @@ function pathToRegExp(path, options = {}) {
 
   // Protect parameters and wildcards, escape everything else, then restore.
   // An optional parameter ('/:id?') makes its whole segment optional.
-  pattern = pattern.replace(/\/:([^(/\\?]+)\?(?=\/|$)/g, `${OPTIONAL_PLACEHOLDER}$1`);
-  pattern = pattern.replace(/:([^(/\\]+)/g, `${PARAM_PLACEHOLDER}$1`);
-  pattern = pattern.replace(/\*([^(/\\]*)/g, `${WILDCARD_PLACEHOLDER}$1`);
+  pattern = pattern.replace(/\/:(\w+)\?(?=\/|$)/g, `${OPTIONAL_PLACEHOLDER}$1`);
+  pattern = pattern.replace(/:(\w+)/g, `${PARAM_PLACEHOLDER}$1`);
+  pattern = pattern.replace(/\*(\w*)/g, `${WILDCARD_PLACEHOLDER}$1`);
   pattern = pattern.replace(/([.+?^${}()|[\]\\])/g, '\\$1');
   // Restore in one left-to-right pass so keys follow the capture group order.
-  pattern = pattern.replace(/\x00(PARAM|OPT|WILD)\x00([^(/\\\x00]*)/g, (match, kind, key) => {
+  pattern = pattern.replace(/\x00(PARAM|OPT|WILD)\x00(\w*)/g, (match, kind, key) => {
     if (kind === 'WILD') {
       keys.push({ name: key || 'wild', optional: false });
       return '(.*)';
@@ -68,7 +70,8 @@ function pathToRegExp(path, options = {}) {
       return match;
     }
     keys.push({ name: key, optional: kind === 'OPT' });
-    return kind === 'OPT' ? '(?:/([^/]+))?' : '([^/]+)';
+    // Lazy, like Express: '/:file.:ext' splits 'a.tar.gz' into 'a' and 'tar.gz'.
+    return kind === 'OPT' ? '(?:/([^/]+?))?' : '([^/]+?)';
   });
 
   if (end) {

@@ -152,7 +152,9 @@ export declare class Context<TState = any> {
   stream(readable: ReadableLike): Promise<void>;
   setCookie(name: string, value: string | number | boolean | null | undefined, options?: CookieOptions): this;
   clearCookie(name: string, options?: CookieOptions): this;
+  /** Whether the request Content-Type matches a media type, wildcard (`text/*`) or shorthand (`json`, `form`, `multipart`, `text`, `html`, `xml`). */
   is(type: string): boolean;
+  /** Best of `types` for the Accept header (q-values, wildcards, shorthands), or false when none is acceptable. */
   accepts(types: string | string[]): string | false;
   fresh(): boolean;
   stale(): boolean;

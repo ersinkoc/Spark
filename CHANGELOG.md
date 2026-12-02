@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Routing**: parameter names now end at any character other than a letter, digit or `_`
+  (as in Express), so `/flights/:from-:to` and `/files/:file.:ext` capture two parameters.
+  Before, `/flights/:from-:to` captured one parameter named `from-:to` and
+  `/files/:file.:ext` never matched.
+- **Context**: `ctx.accepts()` and `ctx.is()` matched substrings of the header:
+  `accepts()` ignored q-values (`q=0` types were returned, lower-quality types won) and
+  wildcard ranges such as `text/*`, and `is('json')` was true for `application/jsonp` but
+  false for `APPLICATION/JSON`. Both now compare media types (case-insensitively, with
+  wildcards and the shorthands `json`, `html`, `text`, `form`, `multipart`, `xml`), and
+  `accepts()` returns the best acceptable type by quality, specificity and order.
+- **Shutdown**: `close()` ran the cleanup handlers (middleware `cleanup`, `onShutdown`)
+  before in-flight requests had finished, so those requests could find their database or
+  store already closed, and then dropped the handlers, so after another
+  `listen()`/`close()` cycle nothing was cleaned up. Cleanup now runs after the server has
+  closed, once per cycle; concurrent `close()` calls share the same shutdown.
 - **Routing**: optional parameters (`app.get('/posts/:id?', ...)`, as shown in the routing
   guide) never matched, neither `/posts` nor `/posts/5`; both match now and
   `ctx.params.id` is `undefined` when the segment is missing.

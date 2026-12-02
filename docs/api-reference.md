@@ -114,6 +114,17 @@ app.listen(3000, () => {
 });
 ```
 
+#### `close()`
+
+Stop accepting connections, let in-flight requests finish (connections still open after
+`shutdownTimeout` ms are destroyed), then run the cleanup handlers (middleware `cleanup`
+functions and `onShutdown()` handlers). Cleanup runs once per `listen()`/`close()` cycle.
+
+```javascript
+app.onShutdown(() => db.close());
+await app.close();
+```
+
 ## Router
 
 Advanced routing system with support for parameters and middleware.
@@ -209,6 +220,11 @@ Route parameters.
 ctx.params.id // '123'
 ```
 
+Parameter names consist of letters, digits and `_`, so other characters separate
+parameters: `/flights/:from-:to` and `/files/:file.:ext` capture two values each
+(`/files/a.tar.gz` → `{ file: 'a', ext: 'tar.gz' }`). `/:id?` makes the segment optional
+and `*` captures the rest of the path as `ctx.params.wild`.
+
 #### `body`
 
 Parsed request body (requires body-parser middleware).
@@ -302,6 +318,31 @@ Clear a cookie.
 
 ```javascript
 ctx.clearCookie('session');
+```
+
+#### `accepts(types)`
+
+Pick the best of `types` (a string or an array) for the request's `Accept` header, or
+`false` when none is acceptable. Honours q-values (`q=0` excludes a type), wildcards
+(`*/*`, `text/*`; the most specific matching range decides) and the shorthands `json`,
+`html`, `text`, `form`, `multipart` and `xml`. The matching entry is returned as given;
+without an `Accept` header the first type is returned.
+
+```javascript
+// Accept: text/html;q=0.5, application/json
+ctx.accepts(['html', 'json']); // 'json'
+```
+
+#### `is(type)`
+
+Whether the request `Content-Type` matches a media type, a wildcard (`text/*`) or a
+shorthand (`json`, `form`, `multipart`, `text`, `html`, `xml`). Parameters such as
+`charset` and letter case are ignored.
+
+```javascript
+// Content-Type: application/json; charset=utf-8
+ctx.is('json'); // true
+ctx.is('application/jsonp'); // false
 ```
 
 ## Middleware

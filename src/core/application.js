@@ -837,6 +837,7 @@ class Application extends EventEmitter {
     }
 
     this._closing = false;
+    this._cleanedUp = false;
     this.createServer();
     this.installProcessHandlers();
 
@@ -884,9 +885,12 @@ class Application extends EventEmitter {
   /**
    * Stop accepting connections and close the server.
    *
-   * Runs the registered cleanup handlers, closes idle keep-alive connections
-   * immediately, lets in-flight requests finish, and destroys connections that
-   * are still open after `options.shutdownTimeout` milliseconds (default 10s).
+   * Closes idle keep-alive connections immediately, lets in-flight requests
+   * finish, destroys connections that are still open after
+   * `options.shutdownTimeout` milliseconds (default 10s), and then runs the
+   * registered cleanup handlers (middleware `cleanup` and `onShutdown`), so
+   * requests still being answered can use the resources they release. Cleanup
+   * runs once per listen()/close() cycle; concurrent calls share one close.
    * Process-level handlers installed by listen() are removed. The returned
    * promise resolves once the server is closed; no timers are left behind.
    *
@@ -897,19 +901,47 @@ class Application extends EventEmitter {
    * @example
    * await app.close();
    */
-  async close() {
+  close() {
     this.removeProcessHandlers();
 
     if (!this.server) {
-      return;
+      return Promise.resolve();
     }
+    if (!this._closePromise) {
+      this._closePromise = this.closeServer().finally(() => {
+        this._closePromise = null;
+      });
+    }
+    return this._closePromise;
+  }
 
+  /**
+   * close() for a started server: stop it, then run the cleanup handlers.
+   *
+   * @private
+   */
+  async closeServer() {
     const server = this.server;
     this._closing = true;
 
-    // Run all cleanup handlers
-    await this.runCleanupHandlers();
+    try {
+      await this.stopServer(server);
+    } finally {
+      if (!this._cleanedUp) {
+        this._cleanedUp = true;
+        await this.runCleanupHandlers();
+      }
+    }
+  }
 
+  /**
+   * Stop accepting connections and wait until open connections are gone.
+   *
+   * @param {http.Server|https.Server} server - Server to stop
+   * @returns {Promise<void>}
+   * @private
+   */
+  async stopServer(server) {
     if (!server.listening) {
       this.listening = false;
       return;
@@ -945,6 +977,7 @@ class Application extends EventEmitter {
    * 
    * Executes cleanup functions registered by middleware in the order they were added.
    * Errors in cleanup handlers are logged but do not prevent other handlers from running.
+   * The handlers stay registered, so the next listen()/close() cycle runs them again.
    * 
    * @returns {Promise<void>}
    * 
@@ -961,9 +994,6 @@ class Application extends EventEmitter {
         console.error('Error in cleanup handler:', error);
       }
     }
-    
-    // Clear the handlers array
-    this.cleanupHandlers = [];
   }
 
   /**

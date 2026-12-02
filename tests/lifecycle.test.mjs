@@ -93,6 +93,30 @@ describe('server lifecycle and graceful shutdown', () => {
     expect(calls).toEqual(['middleware', 'onShutdown']);
   });
 
+  it('runs cleanup after in-flight requests finish, once per listen()/close() cycle (previously before, and only once)', async () => {
+    const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
+    const entered = deferred();
+    const gate = deferred();
+    let requestDone = false;
+    const seen = [];
+    const app = createApp();
+    app.onShutdown(() => seen.push(requestDone));
+    app.get('/slow', async ctx => { entered.resolve(); await gate.promise; requestDone = true; ctx.text('ok'); });
+    const port = await listen(app);
+    const pending = request(port, { path: '/slow' });
+    await entered.promise;
+    const closing = app.close();
+    expect(app.close()).toBe(closing);
+    gate.resolve();
+    expect((await pending).text).toBe('ok');
+    await closing;
+    await app.close();
+    expect(seen).toEqual([true]);
+    await listen(app);
+    await app.close();
+    expect(seen).toEqual([true, true]);
+  });
+
   it('rate limiter cleanup is registered and clears its interval', async () => {
     const limiter = spark.rateLimit({ max: 5 });
     const { app } = await serve(app => app.use(limiter));

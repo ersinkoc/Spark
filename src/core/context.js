@@ -847,36 +847,90 @@ class Context {
     return this.setCookie(name, '', clearOptions);
   }
 
+  /**
+   * Whether the request Content-Type matches a media type.
+   *
+   * Compares the media type (parameters such as `charset` are ignored, case
+   * does not matter). `type` may be a full type (`application/json`), a
+   * wildcard (`*` as type or subtype, e.g. `text/*`) or a shorthand: `json`,
+   * `form`, `multipart`, `text`, `html`, `xml`.
+   *
+   * @param {string} type - Media type, wildcard or shorthand
+   * @returns {boolean}
+   *
+   * @example
+   * // Content-Type: application/json; charset=utf-8
+   * ctx.is('json');             // true
+   * ctx.is('application/*');    // true
+   * ctx.is('application/jsonp'); // false
+   */
   is(type) {
-    const contentType = this.get('content-type');
-    if (!contentType) return false;
-    
-    const mimeTypes = {
-      json: 'application/json',
-      form: 'application/x-www-form-urlencoded',
-      multipart: 'multipart/form-data',
-      text: 'text/plain',
-      html: 'text/html'
-    };
+    const contentType = parseMediaRange(this.get('content-type'));
+    const target = parseMediaRange(normalizeMediaType(type));
+    if (!contentType || !target) return false;
 
-    const targetType = mimeTypes[type] || type;
-    return contentType.includes(targetType);
+    return (target.type === '*' || target.type === contentType.type) &&
+      (target.subtype === '*' || target.subtype === contentType.subtype);
   }
 
+  /**
+   * Choose the best of `types` for the request's Accept header.
+   *
+   * Follows HTTP content negotiation: q-values (`q=0` means "not
+   * acceptable"), wildcards (`*` as type or subtype, e.g. `text/*`) with the most specific matching
+   * range deciding a type's quality, then the order of the Accept header and
+   * of `types`. Types may be full media types or shorthands (`json`, `html`,
+   * `text`, `form`, `multipart`, `xml`); the matching entry of `types` is
+   * returned as given. Without an Accept header the first type is returned.
+   *
+   * @param {string|string[]} types - Types the handler can produce
+   * @returns {string|false} The best type, or false when none is acceptable
+   *
+   * @example
+   * // Accept: text/html;q=0.5, application/json
+   * ctx.accepts(['html', 'json']); // 'json'
+   */
   accepts(types) {
-    const accept = this.get('accept') || '*/*';
-    
-    if (typeof types === 'string') {
-      types = [types];
-    }
+    const offered = (typeof types === 'string' ? [types] : Array.isArray(types) ? types : [])
+      .filter(type => typeof type === 'string');
+    if (offered.length === 0) return false;
 
-    for (const type of types) {
-      if (accept.includes(type) || accept.includes('*/*')) {
-        return type;
+    const header = this.get('accept');
+    if (!header || !header.trim()) return offered[0];
+
+    const ranges = header.split(',')
+      .map((part, index) => {
+        const range = parseMediaRange(part);
+        return range && { ...range, index };
+      })
+      .filter(Boolean);
+
+    let best = null;
+    offered.forEach((type, offerIndex) => {
+      const media = parseMediaRange(normalizeMediaType(type));
+      if (!media) return;
+      // The most specific matching range decides the quality.
+      let match = null;
+      for (const range of ranges) {
+        const typeMatches = range.type === '*' || range.type === media.type;
+        const subtypeMatches = range.subtype === '*' || range.subtype === media.subtype;
+        if (!typeMatches || !subtypeMatches) continue;
+        const specificity = (range.type === '*' ? 0 : 2) + (range.subtype === '*' ? 0 : 1);
+        if (!match || specificity > match.specificity) {
+          match = { q: range.q, specificity, index: range.index };
+        }
       }
-    }
+      if (!match || match.q <= 0) return;
+      const candidate = { type, q: match.q, specificity: match.specificity, index: match.index, offerIndex };
+      if (!best ||
+        candidate.q > best.q ||
+        (candidate.q === best.q && candidate.specificity > best.specificity) ||
+        (candidate.q === best.q && candidate.specificity === best.specificity && candidate.index < best.index)) {
+        best = candidate;
+      }
+    });
 
-    return false;
+    return best ? best.type : false;
   }
 
   /**
@@ -1122,6 +1176,52 @@ class Context {
     this.session = null;
     this.state = {};
   }
+}
+
+const MEDIA_TYPE_SHORTHANDS = {
+  json: 'application/json',
+  form: 'application/x-www-form-urlencoded',
+  urlencoded: 'application/x-www-form-urlencoded',
+  multipart: 'multipart/form-data',
+  text: 'text/plain',
+  html: 'text/html',
+  xml: 'application/xml'
+};
+
+/**
+ * Expand a shorthand (`json`) to its media type.
+ *
+ * @param {string} type - Media type or shorthand
+ * @returns {string}
+ * @private
+ */
+function normalizeMediaType(type) {
+  if (typeof type !== 'string') return '';
+  const lower = type.trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(MEDIA_TYPE_SHORTHANDS, lower) ? MEDIA_TYPE_SHORTHANDS[lower] : lower;
+}
+
+/**
+ * Parse `type/subtype; q=0.5; ...` into its lower-cased parts and quality.
+ *
+ * @param {string} value - Media type or media range
+ * @returns {{type: string, subtype: string, q: number}|null} null when malformed
+ * @private
+ */
+function parseMediaRange(value) {
+  if (typeof value !== 'string') return null;
+  const [mediaType, ...params] = value.split(';');
+  const match = /^([\w!#$%&'*+.^`|~-]+)\/([\w!#$%&'*+.^`|~-]+)$/.exec(mediaType.trim().toLowerCase());
+  if (!match) return null;
+  let q = 1;
+  for (const param of params) {
+    const [name, raw] = param.split('=').map(part => part && part.trim());
+    if (name && name.toLowerCase() === 'q') {
+      const parsed = Number(raw);
+      q = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0), 1) : 1;
+    }
+  }
+  return { type: match[1], subtype: match[2], q };
 }
 
 module.exports = Context;

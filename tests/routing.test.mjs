@@ -41,6 +41,16 @@ describe('routing', () => {
     expect((await request(port, { path: '/files/a/b/v/3' })).json()).toEqual({ wild: 'a/b', id: '3' });
   });
 
+  it('splits params separated by - . or : (previously one param named "from-:to")', async () => {
+    const { port } = await serve(app => {
+      app.get('/flights/:from-:to', ctx => ctx.json(ctx.params));
+      app.get('/files/:file.:ext', ctx => ctx.json(ctx.params));
+    });
+    expect((await request(port, { path: '/flights/LAX-SFO' })).json()).toEqual({ from: 'LAX', to: 'SFO' });
+    expect((await request(port, { path: '/files/a.tar.gz' })).json()).toEqual({ file: 'a', ext: 'tar.gz' });
+    expect((await request(port, { path: '/files/readme' })).status).toBe(404);
+  });
+
   it('captures wildcards', async () => {
     const { port } = await serve(app => {
       app.get('/files/*', ctx => ctx.json(ctx.params));

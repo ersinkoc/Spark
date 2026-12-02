@@ -160,6 +160,22 @@ describe('context', () => {
     expect(await status({ 'if-modified-since': new Date(Date.UTC(2019, 0, 1)).toUTCString() })).toBe(200);
   });
 
+  it('negotiates media types with q-values, wildcards and shorthands (previously substring matching)', async () => {
+    const { port } = await serve(app => {
+      app.get('/a', ctx => ctx.json(ctx.accepts(['text/html', 'application/json'])));
+      app.post('/is', ctx => ctx.json([ctx.is('json'), ctx.is('text/*'), ctx.is('application/json')]));
+    });
+    const accepts = async accept => (await request(port, { path: '/a', headers: accept ? { accept } : {} })).json();
+    expect(await accepts('text/html;q=0.1, application/json')).toBe('application/json');
+    expect(await accepts('text/*')).toBe('text/html');
+    expect(await accepts('application/json;q=0, image/*')).toBe(false);
+    expect(await accepts()).toBe('text/html');
+    const is = async type => (await request(port, { method: 'POST', path: '/is', headers: { 'content-type': type }, body: 'x' })).json();
+    expect(await is('APPLICATION/JSON; charset=utf-8')).toEqual([true, false, true]);
+    expect(await is('application/jsonp')).toEqual([false, false, false]);
+    expect(await is('text/plain')).toEqual([false, true, false]);
+  });
+
   it('validates status codes and header names', async () => {
     const { port } = await serve(app => {
       app.get('/status', ctx => ctx.status(String(ctx.query.code)).text('x'));
