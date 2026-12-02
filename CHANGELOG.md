@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+- README examples compile with `checkJs` and `strict`: the Security example reads
+  `SESSION_SECRET` and `CSRF_SECRET` into constants and throws at startup when either is unset
+  before passing them to `session()` / `security.csrf()` (whose `secret` is a `string`), and reads
+  the token with `security.csrfToken(ctx)` (`ctx.csrfToken` is only set by `csrf()`, so it is typed
+  as optional); the `auth` middleware in "With Middleware" carries a JSDoc `Middleware` type; and
+  the E-commerce example checks `ctx.session` (typed `SessionData | null`) before writing to it.
+
+### Internal
+- `tests/readme/readme-examples.test.mjs` runs every README example verbatim on an ephemeral
+  127.0.0.1 port (the examples ask for 3000) and checks the responses with real HTTP requests;
+  `tests/types/readme-examples.cjs` type-checks the same blocks with `checkJs` and `strict`
+  (tsconfig.test.json). A drift guard fails when a README block changes without both files, and
+  checks that every name a block takes from `require('@oxog/spark')` is exported.
+
 ## [1.4.0] - 2026-12-02
 
 ### Fixed

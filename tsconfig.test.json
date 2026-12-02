@@ -3,7 +3,11 @@
   "compilerOptions": {
     "rootDir": ".",
     "types": ["node"],
-    "lib": ["ES2022"]
+    "lib": ["ES2022"],
+    // tests/types/readme-examples.cjs: the README's JavaScript examples, checked as a
+    // JavaScript consumer with `checkJs` sees them
+    "allowJs": true,
+    "checkJs": true
   },
-  "include": ["types/**/*.d.ts", "tests/types/**/*.ts"]
+  "include": ["types/**/*.d.ts", "tests/types/**/*.ts", "tests/types/**/*.cjs"]
 }

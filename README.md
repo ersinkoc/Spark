@@ -128,11 +128,14 @@ app.use(security());                                    // CSP, HSTS, X-Frame-Op
 app.use(cors({ origin: ['https://app.example.com'] }));  // whitelist; sends Vary: Origin
 app.use(rateLimit({ max: 100, windowMs: 60000 }));      // 429 + Retry-After per client IP
 app.use(bodyParser({ limit: '1mb' }));                  // 413 above the limit, also for chunked/gzip bodies
-app.use(session({ secret: process.env.SESSION_SECRET }));
-app.use(security.csrf({ secret: process.env.CSRF_SECRET })); // per-client tokens
+const sessionSecret = process.env.SESSION_SECRET;
+const csrfSecret = process.env.CSRF_SECRET;
+if (!sessionSecret || !csrfSecret) throw new Error('SESSION_SECRET and CSRF_SECRET must be set');
+app.use(session({ secret: sessionSecret }));
+app.use(security.csrf({ secret: csrfSecret }));        // per-client tokens
 app.use(serveStatic('./public'));                       // blocks ../, %2e%2e%2f, null bytes, dotfiles
 
-app.get('/form', (ctx) => ctx.json({ csrfToken: ctx.csrfToken() }));
+app.get('/form', (ctx) => ctx.json({ csrfToken: security.csrfToken(ctx) }));
 ```
 
 What is enforced (each item is covered by tests that make real HTTP requests):
@@ -208,6 +211,7 @@ app.use(middleware.cors({
 }));
 
 // Route-specific middleware
+/** @type {import('@oxog/spark').Middleware} */
 const auth = (ctx, next) => {
   const token = ctx.get('Authorization');
   if (!token || token !== 'Bearer valid-token') {
@@ -247,7 +251,7 @@ app.use(session({
 api.post('/auth/login', (ctx) => {
   const { email, password } = ctx.body;
   
-  if (authenticate(email, password)) {
+  if (ctx.session && authenticate(email, password)) {
     ctx.session.userId = user.id; // Auto-saved immediately
     ctx.json({ success: true });
   } else {
@@ -257,7 +261,7 @@ api.post('/auth/login', (ctx) => {
 
 // Protected routes
 api.get('/orders', requireAuth, (ctx) => {
-  const orders = getOrdersByUser(ctx.session.userId);
+  const orders = getOrdersByUser(ctx.session?.userId);
   ctx.json({ orders });
 });
 
