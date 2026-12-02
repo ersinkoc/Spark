@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-02
+
 ### Changed
 - `engines.node` is now `>=18` (was `>=14.0.0`); CI already tested Node 18 and later only.
 - `"sideEffects": false` is declared, so bundlers can drop unused exports.
