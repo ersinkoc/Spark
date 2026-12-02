@@ -279,9 +279,11 @@ async function sendFile(ctx, filePath, stats, opts) {
   const rangeHeader = ctx.get('range');
   if (rangeHeader) {
     const ranges = parseRange(stats.size, rangeHeader);
-    if (ranges === null) {
-      // Not a byte range we understand: send the whole file
-    } else if (ranges.length !== 1) {
+    if (ranges === null || ranges.length > 1) {
+      // Not a byte range we understand, or several ranges (multipart/byteranges
+      // is not supported): send the whole file
+      ctx.status(200);
+    } else if (ranges.length === 0) {
       ctx.set('Content-Range', `bytes */${stats.size}`);
       return ctx.status(416).json({ error: 'Range Not Satisfiable' });
     } else {

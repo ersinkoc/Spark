@@ -89,14 +89,23 @@ describe('static files', () => {
     expect([clamped.status, clamped.headers['content-range']]).toEqual([206, 'bytes 8-9/10']);
   });
 
-  it('rejects unsatisfiable or multiple ranges with 416 and ignores non-byte ranges', async () => {
+  it('rejects unsatisfiable ranges with 416 and ignores non-byte ranges', async () => {
     const { port } = await staticApp();
-    for (const range of ['bytes=50-60', 'bytes=5-2', 'bytes=0-1,3-4']) {
+    for (const range of ['bytes=50-60', 'bytes=5-2', 'bytes=50-60,70-80']) {
       const res = await request(port, { path: '/hello.txt', headers: { range } });
       expect(res.status, range).toBe(416);
       expect(res.headers['content-range'], range).toBe('bytes */10');
     }
     expect((await request(port, { path: '/hello.txt', headers: { range: 'items=0-1' } })).status).toBe(200);
+  });
+
+  it('sends the whole file for several satisfiable ranges (previously 416)', async () => {
+    const { port } = await staticApp();
+    const multi = await request(port, { path: '/hello.txt', headers: { range: 'bytes=0-1,3-4' } });
+    expect([multi.status, multi.headers['content-range'], multi.text]).toEqual([200, undefined, '0123456789']);
+    // Only one of the ranges is satisfiable: that one is served
+    const one = await request(port, { path: '/hello.txt', headers: { range: 'bytes=0-1,50-60' } });
+    expect([one.status, one.headers['content-range'], one.text]).toEqual([206, 'bytes 0-1/10', '01']);
   });
 
   it('blocks path traversal in every encoding', async () => {

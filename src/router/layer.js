@@ -6,13 +6,15 @@
  */
 
 const PARAM_PLACEHOLDER = '\x00PARAM\x00';
+const OPTIONAL_PLACEHOLDER = '\x00OPT\x00';
 const WILDCARD_PLACEHOLDER = '\x00WILD\x00';
 
 /**
  * Compile a path pattern into a regular expression.
  *
- * Supported syntax: named parameters (`/users/:id`) and wildcards (`/files/*`,
- * captured as `wild`). All other characters match literally.
+ * Supported syntax: named parameters (`/users/:id`), optional parameter
+ * segments (`/posts/:id?` matches `/posts` and `/posts/5`) and wildcards
+ * (`/files/*`, captured as `wild`). All other characters match literally.
  *
  * @param {string|RegExp|Array<string|RegExp>} path - Path pattern
  * @param {Object} [options={}] - Matching options
@@ -51,16 +53,22 @@ function pathToRegExp(path, options = {}) {
   }
 
   // Protect parameters and wildcards, escape everything else, then restore.
+  // An optional parameter ('/:id?') makes its whole segment optional.
+  pattern = pattern.replace(/\/:([^(/\\?]+)\?(?=\/|$)/g, `${OPTIONAL_PLACEHOLDER}$1`);
   pattern = pattern.replace(/:([^(/\\]+)/g, `${PARAM_PLACEHOLDER}$1`);
   pattern = pattern.replace(/\*([^(/\\]*)/g, `${WILDCARD_PLACEHOLDER}$1`);
   pattern = pattern.replace(/([.+?^${}()|[\]\\])/g, '\\$1');
-  pattern = pattern.replace(new RegExp(`${PARAM_PLACEHOLDER.replace(/\x00/g, '\\x00')}([^(/\\\\]+)`, 'g'), (match, key) => {
-    keys.push({ name: key, optional: false });
-    return '([^/]+)';
-  });
-  pattern = pattern.replace(new RegExp(`${WILDCARD_PLACEHOLDER.replace(/\x00/g, '\\x00')}([^(/\\\\]*)`, 'g'), (match, key) => {
-    keys.push({ name: key || 'wild', optional: false });
-    return '(.*)';
+  // Restore in one left-to-right pass so keys follow the capture group order.
+  pattern = pattern.replace(/\x00(PARAM|OPT|WILD)\x00([^(/\\\x00]*)/g, (match, kind, key) => {
+    if (kind === 'WILD') {
+      keys.push({ name: key || 'wild', optional: false });
+      return '(.*)';
+    }
+    if (!key) {
+      return match;
+    }
+    keys.push({ name: key, optional: kind === 'OPT' });
+    return kind === 'OPT' ? '(?:/([^/]+))?' : '([^/]+)';
   });
 
   if (end) {

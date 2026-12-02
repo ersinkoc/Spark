@@ -137,11 +137,27 @@ describe('context', () => {
       protocol: 'http',
       secure: false,
       xhr: true,
-      fresh: true,
-      stale: false,
+      fresh: false,
+      stale: true,
       string: 'GET /info?a=1&a=2&b=x',
       json: ['method', 'url', 'path', 'query', 'params', 'headers', 'cookies', 'statusCode', 'responded']
     });
+  });
+
+  it('fresh() compares conditional headers with the response validators (previously true for every GET)', async () => {
+    const { port } = await serve(app => app.get('/doc', ctx => {
+      ctx.set('ETag', '"v1"');
+      ctx.set('Last-Modified', new Date(Date.UTC(2020, 0, 1)).toUTCString());
+      if (ctx.fresh()) return ctx.status(304).end();
+      return ctx.text('body');
+    }));
+    const status = async headers => (await request(port, { path: '/doc', headers })).status;
+    expect(await status({})).toBe(200);
+    expect(await status({ 'if-none-match': '"v0"' })).toBe(200);
+    expect(await status({ 'if-none-match': 'W/"v1"' })).toBe(304);
+    expect(await status({ 'if-none-match': '"v1"', 'cache-control': 'no-cache' })).toBe(200);
+    expect(await status({ 'if-modified-since': new Date(Date.UTC(2021, 0, 1)).toUTCString() })).toBe(304);
+    expect(await status({ 'if-modified-since': new Date(Date.UTC(2019, 0, 1)).toUTCString() })).toBe(200);
   });
 
   it('validates status codes and header names', async () => {

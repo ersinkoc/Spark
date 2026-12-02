@@ -879,14 +879,40 @@ class Context {
     return false;
   }
 
+  /**
+   * Whether the client's cached copy is still valid (the response may be 304).
+   *
+   * Compares If-None-Match with the response ETag (it takes precedence) or
+   * If-Modified-Since with the response Last-Modified, so set those headers
+   * first. Without conditional request headers the request is never fresh.
+   *
+   * @returns {boolean}
+   */
   fresh() {
     const method = this.method;
     const status = this.statusCode;
 
     if (method !== 'GET' && method !== 'HEAD') return false;
-    if ((status >= 200 && status < 300) || status === 304) return true;
+    if (!((status >= 200 && status < 300) || status === 304)) return false;
 
-    return false;
+    const noneMatch = this.get('if-none-match');
+    const modifiedSince = this.get('if-modified-since');
+    if (!noneMatch && !modifiedSince) return false;
+
+    const cacheControl = this.get('cache-control');
+    if (cacheControl && /(?:^|,)\s*no-cache\s*(?:,|$)/i.test(cacheControl)) return false;
+
+    if (noneMatch) {
+      if (noneMatch.trim() === '*') return true;
+      const etag = this.getHeader('etag');
+      if (!etag) return false;
+      const weakless = tag => String(tag).trim().replace(/^W\//, '');
+      return noneMatch.split(',').some(tag => weakless(tag) === weakless(etag));
+    }
+
+    const lastModified = Date.parse(this.getHeader('last-modified'));
+    const since = Date.parse(modifiedSince);
+    return !Number.isNaN(lastModified) && !Number.isNaN(since) && lastModified <= since;
   }
 
   stale() {

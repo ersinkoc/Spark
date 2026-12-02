@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Routing**: optional parameters (`app.get('/posts/:id?', ...)`, as shown in the routing
+  guide) never matched, neither `/posts` nor `/posts/5`; both match now and
+  `ctx.params.id` is `undefined` when the segment is missing.
+- **Routing**: in a path with a wildcard before a named parameter (`/files/*/v/:id`) the
+  values of `ctx.params.wild` and `ctx.params.id` were swapped.
+- **Context**: `ctx.fresh()` returned `true` for every successful `GET`/`HEAD`, so a
+  handler answering 304 when `ctx.fresh()` sent empty responses to clients without a
+  cached copy. It now compares `If-None-Match` with the response `ETag` (or
+  `If-Modified-Since` with `Last-Modified`), honours `Cache-Control: no-cache`, and is
+  `false` without conditional request headers.
+- **Static files**: a request for several satisfiable ranges (`Range: bytes=0-1,4-5`) was
+  answered `416 Range Not Satisfiable`; the whole file is now sent with 200 (multipart
+  ranges are not supported). 416 is still sent when no range is satisfiable.
+
 ## [1.3.0] - 2026-12-02
 
 ### Changed

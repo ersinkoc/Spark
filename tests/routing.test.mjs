@@ -23,6 +23,24 @@ describe('routing', () => {
     expect(app.errors).toHaveLength(1);
   });
 
+  it('matches optional params with and without the segment (previously never matched)', async () => {
+    const { port } = await serve(app => {
+      app.get('/posts/:id?', ctx => ctx.json({ id: ctx.params.id ?? null }));
+    });
+    expect((await request(port, { path: '/posts/5' })).json()).toEqual({ id: '5' });
+    expect((await request(port, { path: '/posts' })).json()).toEqual({ id: null });
+    expect((await request(port, { path: '/posts/' })).json()).toEqual({ id: null });
+    expect((await request(port, { path: '/posts/5/6' })).status).toBe(404);
+    expect(Router.pathToRegExp('/posts/:id?').keys).toEqual([{ name: 'id', optional: true }]);
+  });
+
+  it('assigns params in path order when a wildcard comes first (previously swapped)', async () => {
+    const { port } = await serve(app => {
+      app.get('/files/*/v/:id', ctx => ctx.json(ctx.params));
+    });
+    expect((await request(port, { path: '/files/a/b/v/3' })).json()).toEqual({ wild: 'a/b', id: '3' });
+  });
+
   it('captures wildcards', async () => {
     const { port } = await serve(app => {
       app.get('/files/*', ctx => ctx.json(ctx.params));
