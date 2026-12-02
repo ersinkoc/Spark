@@ -8,7 +8,7 @@
 function asyncHandler(fn) {
   return (ctx, next) => {
     const result = fn(ctx, next);
-    
+
     // If it's a promise, catch any errors
     if (result && typeof result.then === 'function') {
       return result.catch((error) => {
@@ -19,7 +19,7 @@ function asyncHandler(fn) {
         throw error; // Re-throw to be caught by framework
       });
     }
-    
+
     return result;
   };
 }
@@ -31,7 +31,7 @@ function asyncHandler(fn) {
  */
 function wrapAsync(target) {
   const wrapped = {};
-  
+
   for (const key in target) {
     if (typeof target[key] === 'function') {
       wrapped[key] = asyncHandler(target[key]);
@@ -39,7 +39,7 @@ function wrapAsync(target) {
       wrapped[key] = target[key];
     }
   }
-  
+
   return wrapped;
 }
 
@@ -55,15 +55,15 @@ function errorHandler(errOrCtx, ctxOrNext, next) {
     // This is an error handler (err, ctx, next)
     const err = errOrCtx;
     const ctx = ctxOrNext;
-    
+
     // Skip if response already sent
     if (ctx.responded) {
       return;
     }
-    
+
     // Log error for debugging
     console.error('Error handler caught:', err);
-    
+
     const raw = Number(err && (err.status || err.statusCode));
     const status = Number.isInteger(raw) && raw >= 400 && raw <= 599 ? raw : 500;
     ctx.status(status);
@@ -72,7 +72,7 @@ function errorHandler(errOrCtx, ctxOrNext, next) {
   } else {
     // This is regular middleware (ctx, next)
     const nextFn = ctxOrNext;
-    
+
     // Just pass through - this shouldn't normally happen
     return nextFn();
   }
@@ -84,8 +84,8 @@ function handleErrorResponse(err, ctx, status) {
   const isDevelopment = process.env.NODE_ENV === 'development';
   const exposeDetails = status < 500 || isDevelopment;
   const errorResponse = {
-    error: exposeDetails ? (err.message || 'Internal Server Error') : 'Internal Server Error',
-    status
+    error: exposeDetails ? err.message || 'Internal Server Error' : 'Internal Server Error',
+    status,
   };
 
   if (isDevelopment && process.env.EXPOSE_STACK_TRACES !== 'false') {
@@ -127,16 +127,21 @@ const errors = {
   unauthorized: (message = 'Unauthorized') => createError(message, 401, 'UNAUTHORIZED'),
   forbidden: (message = 'Forbidden') => createError(message, 403, 'FORBIDDEN'),
   notFound: (message = 'Not Found') => createError(message, 404, 'NOT_FOUND'),
-  methodNotAllowed: (message = 'Method Not Allowed') => createError(message, 405, 'METHOD_NOT_ALLOWED'),
+  methodNotAllowed: (message = 'Method Not Allowed') =>
+    createError(message, 405, 'METHOD_NOT_ALLOWED'),
   conflict: (message = 'Conflict') => createError(message, 409, 'CONFLICT'),
   gone: (message = 'Gone') => createError(message, 410, 'GONE'),
-  unprocessableEntity: (message = 'Unprocessable Entity') => createError(message, 422, 'UNPROCESSABLE_ENTITY'),
-  tooManyRequests: (message = 'Too Many Requests') => createError(message, 429, 'TOO_MANY_REQUESTS'),
-  internalServerError: (message = 'Internal Server Error') => createError(message, 500, 'INTERNAL_SERVER_ERROR'),
+  unprocessableEntity: (message = 'Unprocessable Entity') =>
+    createError(message, 422, 'UNPROCESSABLE_ENTITY'),
+  tooManyRequests: (message = 'Too Many Requests') =>
+    createError(message, 429, 'TOO_MANY_REQUESTS'),
+  internalServerError: (message = 'Internal Server Error') =>
+    createError(message, 500, 'INTERNAL_SERVER_ERROR'),
   notImplemented: (message = 'Not Implemented') => createError(message, 501, 'NOT_IMPLEMENTED'),
   badGateway: (message = 'Bad Gateway') => createError(message, 502, 'BAD_GATEWAY'),
-  serviceUnavailable: (message = 'Service Unavailable') => createError(message, 503, 'SERVICE_UNAVAILABLE'),
-  gatewayTimeout: (message = 'Gateway Timeout') => createError(message, 504, 'GATEWAY_TIMEOUT')
+  serviceUnavailable: (message = 'Service Unavailable') =>
+    createError(message, 503, 'SERVICE_UNAVAILABLE'),
+  gatewayTimeout: (message = 'Gateway Timeout') => createError(message, 504, 'GATEWAY_TIMEOUT'),
 };
 
 module.exports = {
@@ -144,5 +149,5 @@ module.exports = {
   wrapAsync,
   errorHandler,
   createError,
-  errors
+  errors,
 };

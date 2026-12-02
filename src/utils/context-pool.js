@@ -13,7 +13,7 @@ class ContextPool {
     this.created = 0;
     this.reused = 0;
   }
-  
+
   /**
    * Acquire a Context object from the pool or create new one
    * @param {IncomingMessage} req - HTTP request object
@@ -23,7 +23,7 @@ class ContextPool {
    */
   acquire(req, res, app) {
     let ctx;
-    
+
     if (this.pool.length > 0) {
       ctx = this.pool.pop();
       ctx.init(req, res, app);
@@ -32,10 +32,10 @@ class ContextPool {
       ctx = new Context(req, res, app);
       this.created++;
     }
-    
+
     return ctx;
   }
-  
+
   /**
    * Release a Context object back to the pool
    * @param {Context} ctx - Context to release
@@ -46,7 +46,7 @@ class ContextPool {
       this.pool.push(ctx);
     }
   }
-  
+
   /**
    * Get pool statistics
    * @returns {Object} Pool stats
@@ -58,24 +58,25 @@ class ContextPool {
       maxSize: this.maxSize,
       created: this.created,
       reused: this.reused,
-      reuseRatio: totalAcquisitions > 0 ? (this.reused / totalAcquisitions * 100).toFixed(2) + '%' : '0%'
+      reuseRatio:
+        totalAcquisitions > 0 ? ((this.reused / totalAcquisitions) * 100).toFixed(2) + '%' : '0%',
     };
   }
-  
+
   /**
    * Clear the pool
    */
   clear() {
     this.pool.length = 0;
   }
-  
+
   /**
    * Resize the pool
    * @param {number} newSize - New maximum pool size
    */
   resize(newSize) {
     this.maxSize = newSize;
-    
+
     // Trim pool if new size is smaller
     if (this.pool.length > newSize) {
       this.pool.length = newSize;

@@ -20,18 +20,18 @@ function createMiddleware(_app) {
     rateLimit: (options) => rateLimit(options),
     security: (options) => security(options),
     logger: (options) => logger(options),
-    
+
     helmet: (options) => security(options),
-    
+
     json: (options) => bodyParser({ ...options, type: 'json' }),
     urlencoded: (options) => bodyParser({ ...options, type: 'urlencoded' }),
     raw: (options) => bodyParser({ ...options, type: 'raw' }),
     text: (options) => bodyParser({ ...options, type: 'text' }),
-    
+
     gzip: (options) => compression({ ...options, algorithm: 'gzip' }),
     deflate: (options) => compression({ ...options, algorithm: 'deflate' }),
     brotli: (options) => compression({ ...options, algorithm: 'br' }),
-    
+
     basicAuth: (options) => {
       return async (ctx, next) => {
         const auth = ctx.get('authorization');
@@ -63,8 +63,9 @@ function createMiddleware(_app) {
             const passwordBuf = Buffer.from(password.padEnd(maxLen, '\0'));
             const expectedBuf = Buffer.from(expectedPassword.padEnd(maxLen, '\0'));
 
-            const passwordMatches = crypto.timingSafeEqual(passwordBuf, expectedBuf) &&
-                                   password.length === expectedPassword.length;
+            const passwordMatches =
+              crypto.timingSafeEqual(passwordBuf, expectedBuf) &&
+              password.length === expectedPassword.length;
 
             // Only set authenticated if BOTH user exists AND password matches
             authenticated = userExists && passwordMatches;
@@ -91,7 +92,7 @@ function createMiddleware(_app) {
         // SECURITY: Add small random delay to further prevent timing attacks
         // This makes it harder to measure timing differences
         if (!authenticated) {
-          await new Promise(resolve => setTimeout(resolve, Math.random() * 10));
+          await new Promise((resolve) => setTimeout(resolve, Math.random() * 10));
         }
 
         if (!authenticated) {
@@ -100,7 +101,7 @@ function createMiddleware(_app) {
         }
       };
     },
-    
+
     timeout: (ms) => {
       return async (ctx, next) => {
         const timeout = setTimeout(() => {
@@ -108,7 +109,7 @@ function createMiddleware(_app) {
             ctx.status(408).json({ error: 'Request Timeout' });
           }
         }, ms);
-        
+
         try {
           await next();
         } finally {
@@ -116,7 +117,7 @@ function createMiddleware(_app) {
         }
       };
     },
-    
+
     errorHandler: (handler) => {
       return async (ctx, next) => {
         try {
@@ -125,15 +126,15 @@ function createMiddleware(_app) {
           if (handler) {
             await handler(error, ctx);
           } else {
-            ctx.status(500).json({ 
+            ctx.status(500).json({
               error: 'Internal Server Error',
-              message: process.env.NODE_ENV === 'development' ? error.message : undefined
+              message: process.env.NODE_ENV === 'development' ? error.message : undefined,
             });
           }
         }
       };
     },
-    
+
     conditional: (condition, middleware) => {
       return async (ctx, next) => {
         if (typeof condition === 'function' ? condition(ctx) : condition) {
@@ -143,22 +144,22 @@ function createMiddleware(_app) {
         }
       };
     },
-    
+
     compose: (...middlewares) => {
       return async (ctx, next) => {
         const dispatch = async (i) => {
           if (i >= middlewares.length) {
             return next();
           }
-          
+
           const middleware = middlewares[i];
           return middleware(ctx, () => dispatch(i + 1));
         };
-        
+
         return dispatch(0);
       };
     },
-    
+
     unless: (condition, middleware) => {
       return async (ctx, next) => {
         if (typeof condition === 'function' ? !condition(ctx) : !condition) {
@@ -168,7 +169,7 @@ function createMiddleware(_app) {
         }
       };
     },
-    
+
     skipIf: (condition) => {
       return async (ctx, next) => {
         if (typeof condition === 'function' ? condition(ctx) : condition) {
@@ -176,20 +177,20 @@ function createMiddleware(_app) {
         }
       };
     },
-    
+
     cache: (options = {}) => {
       const { maxAge = 3600, private: isPrivate = false } = options;
-      
+
       return async (ctx, next) => {
         await next();
-        
+
         if (ctx.method === 'GET' && ctx.statusCode === 200) {
           const cacheControl = isPrivate ? 'private' : 'public';
           ctx.set('Cache-Control', `${cacheControl}, max-age=${maxAge}`);
         }
       };
     },
-    
+
     etag: (_options = {}) => {
       const crypto = require('crypto');
 
@@ -203,13 +204,13 @@ function createMiddleware(_app) {
         const originalJson = ctx.json;
 
         // Intercept send() to capture body
-        ctx.send = function(data) {
+        ctx.send = function (data) {
           responseBody = data;
           return originalSend.call(this, data);
         };
 
         // Intercept json() to capture body
-        ctx.json = function(data) {
+        ctx.json = function (data) {
           responseBody = JSON.stringify(data);
           return originalJson.call(this, data);
         };
@@ -231,7 +232,7 @@ function createMiddleware(_app) {
         }
       };
     },
-    
+
     favicon: (path) => {
       // BUG FIX: Use async file reading to avoid blocking event loop
       const fs = require('fs').promises;
@@ -239,13 +240,16 @@ function createMiddleware(_app) {
       let loading = null;
 
       // Start loading favicon asynchronously
-      loading = fs.readFile(path).then(data => {
-        favicon = data;
-        loading = null;
-      }).catch(err => {
-        console.error('Failed to load favicon:', err.message);
-        loading = null;
-      });
+      loading = fs
+        .readFile(path)
+        .then((data) => {
+          favicon = data;
+          loading = null;
+        })
+        .catch((err) => {
+          console.error('Failed to load favicon:', err.message);
+          loading = null;
+        });
 
       return async (ctx, next) => {
         if (ctx.path === '/favicon.ico') {
@@ -266,7 +270,7 @@ function createMiddleware(_app) {
         }
       };
     },
-    
+
     responseTime: () => {
       return async (ctx, next) => {
         const start = Date.now();
@@ -275,10 +279,10 @@ function createMiddleware(_app) {
         ctx.set('X-Response-Time', `${duration}ms`);
       };
     },
-    
+
     requestId: () => {
       const crypto = require('crypto');
-      
+
       return async (ctx, next) => {
         const id = crypto.randomBytes(16).toString('hex');
         ctx.requestId = id;
@@ -286,20 +290,20 @@ function createMiddleware(_app) {
         await next();
       };
     },
-    
+
     healthCheck: (path = '/health') => {
       return async (ctx, next) => {
         if (ctx.path === path) {
-          ctx.json({ 
+          ctx.json({
             status: 'healthy',
             timestamp: new Date().toISOString(),
-            uptime: process.uptime()
+            uptime: process.uptime(),
           });
         } else {
           await next();
         }
       };
-    }
+    },
   };
 }
 

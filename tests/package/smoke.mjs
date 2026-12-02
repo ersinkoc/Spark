@@ -11,16 +11,19 @@ assert.equal(require('@oxog/spark').Router, Router);
 
 const app = new Spark({ handleSignals: false });
 app.use(rateLimit({ max: 1, windowMs: 60_000 }));
-app.get('/', ctx => ctx.text('ok'));
+app.get('/', (ctx) => ctx.text('ok'));
 
-const get = port => new Promise((resolve, reject) => {
-  http.get({ host: '127.0.0.1', port, path: '/' }, res => {
-    res.resume();
-    res.on('end', () => resolve(res.statusCode));
-  }).on('error', reject);
-});
+const get = (port) =>
+  new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path: '/' }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      })
+      .on('error', reject);
+  });
 
-await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
+await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
 const { port } = app.server.address();
 assert.equal(await get(port), 200);
 assert.equal(await get(port), 429);

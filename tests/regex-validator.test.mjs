@@ -73,7 +73,9 @@ describe('SafeRegexCache', () => {
 
   it('rejects patterns that fail the performance check', () => {
     const cache = new SafeRegexCache();
-    const spy = vi.spyOn(RegexValidator, 'testPerformance').mockReturnValue({ safe: false, error: 'slow' });
+    const spy = vi
+      .spyOn(RegexValidator, 'testPerformance')
+      .mockReturnValue({ safe: false, error: 'slow' });
     try {
       expect(() => cache.get('a')).toThrow('Unsafe regex pattern: slow');
     } finally {

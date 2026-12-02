@@ -21,7 +21,7 @@ function cache(options = {}) {
     condition = defaultCondition,
     // Bounded by default: an unbounded Map keyed by URL lets clients exhaust
     // memory with unique query strings.
-    store = new MemoryCacheStore(options.maxEntries || 1000)
+    store = new MemoryCacheStore(options.maxEntries || 1000),
   } = options;
 
   return async function cacheMiddleware(ctx, next) {
@@ -51,10 +51,15 @@ function cache(options = {}) {
 
     // Capture what the handler sends (ctx.body holds the request body)
     const originalSend = ctx.send;
-    ctx.send = function(body) {
-      if (!ctx.responded && ctx.statusCode >= 200 && ctx.statusCode < 300 &&
-          (typeof body === 'string' || Buffer.isBuffer(body)) &&
-          !ctx.getHeader('set-cookie') && !/no-store|private/i.test(String(ctx.getHeader('cache-control') || ''))) {
+    ctx.send = function (body) {
+      if (
+        !ctx.responded &&
+        ctx.statusCode >= 200 &&
+        ctx.statusCode < 300 &&
+        (typeof body === 'string' || Buffer.isBuffer(body)) &&
+        !ctx.getHeader('set-cookie') &&
+        !/no-store|private/i.test(String(ctx.getHeader('cache-control') || ''))
+      ) {
         ctx.set('Cache-Control', `public, max-age=${maxAge}`);
         ctx.set('X-Cache', 'MISS');
         store.set(cacheKey, {
@@ -62,7 +67,7 @@ function cache(options = {}) {
           body,
           headers: filterHeaders(ctx.responseHeaders),
           created: Date.now(),
-          expires: Date.now() + (maxAge * 1000)
+          expires: Date.now() + maxAge * 1000,
         });
       }
       return originalSend.call(this, body);
@@ -97,12 +102,12 @@ function defaultCondition(ctx) {
   if (cacheControl && cacheControl.includes('no-cache')) {
     return false;
   }
-  
+
   // Don't cache authenticated requests by default
   if (ctx.get('Authorization')) {
     return false;
   }
-  
+
   return true;
 }
 
@@ -119,15 +124,15 @@ function filterHeaders(headers) {
     'content-language',
     'vary',
     'etag',
-    'last-modified'
+    'last-modified',
   ];
-  
+
   for (const [key, value] of Object.entries(headers)) {
     if (allowedHeaders.includes(key.toLowerCase())) {
       filtered[key] = value;
     }
   }
-  
+
   return filtered;
 }
 
@@ -161,7 +166,7 @@ class MemoryCacheStore {
       const firstKey = this.cache.keys().next().value;
       this.cache.delete(firstKey);
     }
-    
+
     this.cache.set(key, value);
   }
 

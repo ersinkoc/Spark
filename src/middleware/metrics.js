@@ -14,7 +14,7 @@ class MetricsCollector {
         total: 0,
         byMethod: {},
         byStatus: {},
-        byPath: {}
+        byPath: {},
       },
       responseTime: {
         total: 0,
@@ -26,21 +26,21 @@ class MetricsCollector {
           '100-500ms': 0,
           '500ms-1s': 0,
           '1s-5s': 0,
-          '>5s': 0
-        }
+          '>5s': 0,
+        },
       },
       errors: {
         total: 0,
         byType: {},
-        byStatus: {}
+        byStatus: {},
       },
       activeConnections: 0,
       memory: {
         samples: [],
-        maxSamples: 100
-      }
+        maxSamples: 100,
+      },
     };
-    
+
     this.startTime = Date.now();
     this.memoryInterval = null;
     this.setupMemoryTracking();
@@ -51,15 +51,15 @@ class MetricsCollector {
       const memUsage = process.memoryUsage();
       this.metrics.memory.samples.push({
         timestamp: Date.now(),
-        ...memUsage
+        ...memUsage,
       });
-      
+
       // Keep only last 100 samples
       if (this.metrics.memory.samples.length > this.metrics.memory.maxSamples) {
         this.metrics.memory.samples.shift();
       }
     }, 30000); // Every 30 seconds
-    
+
     // Don't keep process alive
     this.memoryInterval.unref();
   }
@@ -67,28 +67,29 @@ class MetricsCollector {
   recordRequest(method, path, status, duration, error = null) {
     // Total requests
     this.metrics.requests.total++;
-    
+
     // By method
     this.metrics.requests.byMethod[method] = (this.metrics.requests.byMethod[method] || 0) + 1;
-    
+
     // By status
     this.metrics.requests.byStatus[status] = (this.metrics.requests.byStatus[status] || 0) + 1;
-    
+
     // By path (sanitized)
     const sanitizedPath = this.sanitizePath(path);
     const byPath = this.metrics.requests.byPath;
     // Cap distinct paths so random URLs (scanners, 404 probes) cannot grow memory without bound
-    const pathKey = sanitizedPath in byPath || Object.keys(byPath).length < MAX_TRACKED_PATHS
-      ? sanitizedPath
-      : '(other)';
+    const pathKey =
+      sanitizedPath in byPath || Object.keys(byPath).length < MAX_TRACKED_PATHS
+        ? sanitizedPath
+        : '(other)';
     byPath[pathKey] = (byPath[pathKey] || 0) + 1;
-    
+
     // Response time
     this.metrics.responseTime.total += duration;
     this.metrics.responseTime.count++;
     this.metrics.responseTime.min = Math.min(this.metrics.responseTime.min, duration);
     this.metrics.responseTime.max = Math.max(this.metrics.responseTime.max, duration);
-    
+
     // Response time buckets
     if (duration < 100) {
       this.metrics.responseTime.buckets['<100ms']++;
@@ -101,12 +102,12 @@ class MetricsCollector {
     } else {
       this.metrics.responseTime.buckets['>5s']++;
     }
-    
+
     // Errors
     if (error || status >= 400) {
       this.metrics.errors.total++;
       this.metrics.errors.byStatus[status] = (this.metrics.errors.byStatus[status] || 0) + 1;
-      
+
       if (error) {
         const errorType = error.constructor.name;
         this.metrics.errors.byType[errorType] = (this.metrics.errors.byType[errorType] || 0) + 1;
@@ -134,9 +135,10 @@ class MetricsCollector {
     const now = Date.now();
     const uptime = now - this.startTime;
 
-    const avgResponseTime = this.metrics.responseTime.count > 0
-      ? this.metrics.responseTime.total / this.metrics.responseTime.count
-      : 0;
+    const avgResponseTime =
+      this.metrics.responseTime.count > 0
+        ? this.metrics.responseTime.total / this.metrics.responseTime.count
+        : 0;
 
     // SECURITY: Prevent division by zero when uptime is 0 (immediately after startup)
     const uptimeSeconds = uptime / 1000;
@@ -147,21 +149,22 @@ class MetricsCollector {
       uptime: uptime,
       requests: {
         ...this.metrics.requests,
-        rps: rps // requests per second (safe from division by zero)
+        rps: rps, // requests per second (safe from division by zero)
       },
       responseTime: {
         ...this.metrics.responseTime,
         average: avgResponseTime,
-        min: this.metrics.responseTime.min === Infinity ? 0 : this.metrics.responseTime.min
+        min: this.metrics.responseTime.min === Infinity ? 0 : this.metrics.responseTime.min,
       },
       errors: {
         ...this.metrics.errors,
-        errorRate: this.metrics.requests.total > 0 
-          ? (this.metrics.errors.total / this.metrics.requests.total * 100).toFixed(2) + '%'
-          : '0%'
+        errorRate:
+          this.metrics.requests.total > 0
+            ? ((this.metrics.errors.total / this.metrics.requests.total) * 100).toFixed(2) + '%'
+            : '0%',
       },
       activeConnections: this.metrics.activeConnections,
-      memory: this.getMemoryStats()
+      memory: this.getMemoryStats(),
     };
   }
 
@@ -172,8 +175,8 @@ class MetricsCollector {
 
     const latest = this.metrics.memory.samples[this.metrics.memory.samples.length - 1];
     const samples = this.metrics.memory.samples;
-    
-    const heapUsedSamples = samples.map(s => s.heapUsed);
+
+    const heapUsedSamples = samples.map((s) => s.heapUsed);
     const avg = heapUsedSamples.reduce((a, b) => a + b, 0) / heapUsedSamples.length;
     const max = Math.max(...heapUsedSamples);
     const min = Math.min(...heapUsedSamples);
@@ -183,14 +186,14 @@ class MetricsCollector {
         heapUsed: latest.heapUsed,
         heapTotal: latest.heapTotal,
         external: latest.external,
-        rss: latest.rss
+        rss: latest.rss,
       },
       stats: {
         average: avg,
         max: max,
         min: min,
-        samples: samples.length
-      }
+        samples: samples.length,
+      },
     };
   }
 
@@ -200,7 +203,7 @@ class MetricsCollector {
         total: 0,
         byMethod: {},
         byStatus: {},
-        byPath: {}
+        byPath: {},
       },
       responseTime: {
         total: 0,
@@ -212,21 +215,21 @@ class MetricsCollector {
           '100-500ms': 0,
           '500ms-1s': 0,
           '1s-5s': 0,
-          '>5s': 0
-        }
+          '>5s': 0,
+        },
       },
       errors: {
         total: 0,
         byType: {},
-        byStatus: {}
+        byStatus: {},
       },
       activeConnections: 0,
       memory: {
         samples: [],
-        maxSamples: 100
-      }
+        maxSamples: 100,
+      },
     };
-    
+
     this.startTime = Date.now();
   }
 
@@ -253,7 +256,7 @@ function metrics(options = {}) {
     collectMemory: true,
     excludePaths: ['/favicon.ico'],
     customCollector: null,
-    ...options
+    ...options,
   };
 
   const collector = opts.customCollector || globalCollector;
@@ -265,7 +268,7 @@ function metrics(options = {}) {
         ctx.status(405).json({ error: 'Method Not Allowed' });
         return;
       }
-      
+
       const metricsData = collector.getMetrics();
       ctx.json(metricsData);
       return;
@@ -278,7 +281,7 @@ function metrics(options = {}) {
 
     // Track active connections
     collector.incrementActiveConnections();
-    
+
     const startTime = Date.now();
     let error = null;
 
@@ -289,21 +292,15 @@ function metrics(options = {}) {
       throw err;
     } finally {
       const duration = Date.now() - startTime;
-      
+
       // Record metrics
-      collector.recordRequest(
-        ctx.method,
-        ctx.path,
-        ctx.statusCode,
-        duration,
-        error
-      );
-      
+      collector.recordRequest(ctx.method, ctx.path, ctx.statusCode, duration, error);
+
       // Add response time header
       if (opts.collectResponseTime) {
         ctx.set('X-Response-Time', `${duration}ms`);
       }
-      
+
       // Decrement active connections
       collector.decrementActiveConnections();
     }

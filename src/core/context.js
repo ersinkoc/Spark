@@ -13,29 +13,29 @@ const { pipeline } = require('stream');
 
 /**
  * Context class that wraps HTTP request and response objects
- * 
+ *
  * The Context class provides a unified interface for handling HTTP requests and responses.
  * It parses incoming request data, provides helper methods for setting headers and status codes,
  * and includes convenience methods for sending various types of responses.
- * 
+ *
  * @class Context
  * @since 1.0.0
- * 
+ *
  * @example
  * // In a middleware or route handler
  * app.get('/users/:id', (ctx) => {
  *   const userId = ctx.params.id;
  *   const userAgent = ctx.get('user-agent');
- *   
+ *
  *   ctx.set('X-Response-Time', '10ms');
  *   ctx.json({ id: userId, userAgent });
  * });
- * 
+ *
  * @example
  * // Working with cookies
  * app.post('/login', (ctx) => {
  *   const { username, password } = ctx.body;
- *   
+ *
  *   if (authenticate(username, password)) {
  *     ctx.setCookie('session', 'abc123', {
  *       httpOnly: true,
@@ -51,13 +51,13 @@ const { pipeline } = require('stream');
 class Context {
   /**
    * Create a new Context instance
-   * 
+   *
    * @param {http.IncomingMessage} req - The HTTP request object
    * @param {http.ServerResponse} res - The HTTP response object
    * @param {Application} app - The Spark application instance
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * // Context is typically created automatically by the framework
    * const ctx = new Context(req, res, app);
@@ -69,39 +69,39 @@ class Context {
      * @readonly
      */
     this.req = req;
-    
+
     /**
      * The HTTP response object
      * @type {http.ServerResponse}
      * @readonly
      */
     this.res = res;
-    
+
     /**
      * The Spark application instance
      * @type {Application}
      * @readonly
      */
     this.app = app;
-    
+
     /**
      * Whether a response has been sent
      * @type {boolean}
      * @readonly
      */
     this.responded = false;
-    
+
     /**
      * The HTTP status code for the response
      * @type {number}
      */
     this.statusCode = 200;
-    
+
     this.initializeUrl();
     this.initializeHeaders();
     this.initializeQuery();
     this.initializeCookies();
-    
+
     /**
      * Route parameters extracted from the URL
      * @type {Object}
@@ -110,25 +110,25 @@ class Context {
      * ctx.params.id // '123'
      */
     this.params = {};
-    
+
     /**
      * Parsed request body
      * @type {*}
      */
     this.body = null;
-    
+
     /**
      * Uploaded files (when using multipart/form-data)
      * @type {Object|null}
      */
     this.files = null;
-    
+
     /**
      * Session data (when session middleware is used)
      * @type {Object|null}
      */
     this.session = null;
-    
+
     /**
      * Application state for storing custom data
      * @type {Object}
@@ -138,10 +138,10 @@ class Context {
 
   /**
    * Initialize URL-related properties from the request
-   * 
+   *
    * Parses the request URL and extracts path, method, and other URL components.
    * Handles malformed URLs by throwing an appropriate error.
-   * 
+   *
    * @private
    * @throws {Error} When the URL cannot be parsed
    * @since 1.0.0
@@ -180,7 +180,7 @@ class Context {
      * @readonly
      */
     this.method = this.req.method?.toUpperCase() || 'GET';
-    
+
     /**
      * Original request URL including query string
      * @type {string}
@@ -191,9 +191,9 @@ class Context {
 
   /**
    * Initialize request and response headers
-   * 
+   *
    * Copies request headers and initializes response headers object.
-   * 
+   *
    * @private
    * @since 1.0.0
    */
@@ -204,7 +204,7 @@ class Context {
      * @readonly
      */
     this.headers = { ...this.req.headers };
-    
+
     /**
      * Response headers to be sent
      * @type {Object}
@@ -215,9 +215,9 @@ class Context {
 
   /**
    * Initialize query string parameters
-   * 
+   *
    * Parses the URL query string into an object.
-   * 
+   *
    * @private
    * @since 1.0.0
    */
@@ -251,10 +251,10 @@ class Context {
 
   /**
    * Initialize cookies from the request
-   * 
+   *
    * Parses the Cookie header and decodes cookie values.
    * Malformed cookies are skipped and logged.
-   * 
+   *
    * @private
    * @since 1.0.0
    */
@@ -271,7 +271,7 @@ class Context {
     this.cookies = {};
     const cookieHeader = this.req.headers.cookie;
     if (cookieHeader) {
-      cookieHeader.split(';').forEach(cookie => {
+      cookieHeader.split(';').forEach((cookie) => {
         const trimmed = cookie.trim();
         // SECURITY: Split only on first '=' to preserve cookie values containing '='
         const eqIndex = trimmed.indexOf('=');
@@ -301,12 +301,12 @@ class Context {
 
   /**
    * Get a request header value
-   * 
+   *
    * @param {string} headerName - The header name (case-insensitive)
    * @returns {string|undefined} The header value or undefined if not present
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * const userAgent = ctx.get('User-Agent');
    * const contentType = ctx.get('content-type');
@@ -317,22 +317,22 @@ class Context {
 
   /**
    * Set a response header
-   * 
+   *
    * Sets a response header with validation for security and RFC compliance.
    * Header names and values are validated to prevent injection attacks.
-   * 
+   *
    * @param {string} headerName - The header name
    * @param {string|number} value - The header value
    * @returns {Context} The context instance for method chaining
-   * 
+   *
    * @throws {Error} When header name or value is invalid
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * ctx.set('Content-Type', 'application/json');
    * ctx.set('X-Response-Time', '10ms');
-   * 
+   *
    * @example
    * // Method chaining
    * ctx.set('Content-Type', 'text/html')
@@ -343,12 +343,12 @@ class Context {
     if (!headerName || typeof headerName !== 'string') {
       throw new Error('Header name must be a non-empty string');
     }
-    
+
     // Validate header name format (RFC 7230)
     if (!/^[!#$%&'*+\-.0-9A-Z^_`a-z|~]+$/.test(headerName)) {
       throw new Error(`Invalid header name: ${headerName}`);
     }
-    
+
     // Validate header value
     if (value !== undefined && value !== null) {
       const stringValue = String(value);
@@ -362,17 +362,17 @@ class Context {
       }
       this.responseHeaders[headerName.toLowerCase()] = stringValue;
     }
-    
+
     return this;
   }
 
   /**
    * Alias for set() method
-   * 
+   *
    * @param {string} name - The header name
    * @param {string|number} value - The header value
    * @returns {Context} The context instance for method chaining
-   * 
+   *
    * @since 1.0.0
    * @see {@link Context#set}
    */
@@ -382,12 +382,12 @@ class Context {
 
   /**
    * Get a response header value
-   * 
+   *
    * @param {string} name - The header name (case-insensitive)
    * @returns {string|undefined} The header value or undefined if not set
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * ctx.set('Content-Type', 'application/json');
    * const contentType = ctx.getHeader('content-type'); // 'application/json'
@@ -398,12 +398,12 @@ class Context {
 
   /**
    * Remove a response header
-   * 
+   *
    * @param {string} name - The header name (case-insensitive)
    * @returns {Context} The context instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * ctx.removeHeader('X-Powered-By');
    */
@@ -414,19 +414,19 @@ class Context {
 
   /**
    * Set the HTTP status code
-   * 
+   *
    * @param {number|string} code - HTTP status code (100-599)
    * @returns {Context} The context instance for method chaining
-   * 
+   *
    * @throws {Error} When status code is invalid
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * ctx.status(200); // OK
    * ctx.status(404); // Not Found
    * ctx.status(500); // Internal Server Error
-   * 
+   *
    * @example
    * // Method chaining
    * ctx.status(201).json({ id: 123, name: 'User' });
@@ -458,19 +458,19 @@ class Context {
 
   /**
    * Redirect to a URL
-   * 
+   *
    * Sets the Location header and status code, then ends the response.
-   * 
+   *
    * @param {string} url - The URL to redirect to
    * @param {number} [status=302] - HTTP status code for redirect
    * @returns {Context} The context instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * // Temporary redirect (302)
    * ctx.redirect('/login');
-   * 
+   *
    * @example
    * // Permanent redirect (301)
    * ctx.redirect('/new-path', 301);
@@ -489,7 +489,7 @@ class Context {
     // SECURITY: Validate protocol to prevent XSS via javascript:, data:, etc.
     const dangerousProtocols = ['javascript:', 'data:', 'vbscript:', 'file:', 'about:'];
     const lowerUrl = url.toLowerCase();
-    if (dangerousProtocols.some(proto => lowerUrl.startsWith(proto))) {
+    if (dangerousProtocols.some((proto) => lowerUrl.startsWith(proto))) {
       throw new Error(`Redirect to ${lowerUrl.split(':')[0]}: protocol is not allowed`);
     }
 
@@ -511,7 +511,8 @@ class Context {
     }
 
     // Redirects to the request's own host (e.g. http -> https) are not external
-    const external = target.hostname !== placeholderHost &&
+    const external =
+      target.hostname !== placeholderHost &&
       target.hostname.toLowerCase() !== String(this.hostname()).toLowerCase();
 
     if (external) {
@@ -519,7 +520,7 @@ class Context {
       const allowOpenRedirects = this.app?.settings?.allowOpenRedirects === true;
 
       if (allowedDomains.length > 0) {
-        const isAllowed = allowedDomains.some(domain => {
+        const isAllowed = allowedDomains.some((domain) => {
           if (typeof domain === 'string') {
             return target.hostname === domain || target.hostname.endsWith(`.${domain}`);
           }
@@ -533,7 +534,9 @@ class Context {
           throw new Error('Redirect to external domain not allowed');
         }
       } else if (!allowOpenRedirects) {
-        throw new Error('External redirects require allowedRedirectDomains configuration or allowOpenRedirects: true');
+        throw new Error(
+          'External redirects require allowedRedirectDomains configuration or allowOpenRedirects: true'
+        );
       }
     }
 
@@ -545,17 +548,17 @@ class Context {
 
   /**
    * Send a JSON response
-   * 
+   *
    * Sets the Content-Type header to application/json and sends the data as JSON.
-   * 
+   *
    * @param {*} data - The data to send as JSON
    * @returns {Context} The context instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * ctx.json({ message: 'Hello World' });
-   * 
+   *
    * @example
    * // With status code
    * ctx.status(201).json({ id: 123, name: 'User' });
@@ -568,17 +571,17 @@ class Context {
 
   /**
    * Send a plain text response
-   * 
+   *
    * Sets the Content-Type header to text/plain and sends the data as text.
-   * 
+   *
    * @param {string} data - The text data to send
    * @returns {Context} The context instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * ctx.text('Hello World');
-   * 
+   *
    * @example
    * // With status code
    * ctx.status(200).text('Success');
@@ -591,17 +594,17 @@ class Context {
 
   /**
    * Send an HTML response
-   * 
+   *
    * Sets the Content-Type header to text/html and sends the data as HTML.
-   * 
+   *
    * @param {string} data - The HTML data to send
    * @returns {Context} The context instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * ctx.html('<h1>Hello World</h1>');
-   * 
+   *
    * @example
    * // With status code
    * ctx.status(200).html('<p>Welcome!</p>');
@@ -614,16 +617,16 @@ class Context {
 
   /**
    * Send a response with data
-   * 
+   *
    * Sends the response with the specified data. This method is called by other
    * response methods like json(), text(), and html(). Once called, no further
    * response methods can be used.
-   * 
+   *
    * @param {*} data - The data to send
    * @returns {Context} The context instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * ctx.send('Hello World');
    * ctx.send(Buffer.from('binary data'));
@@ -649,14 +652,14 @@ class Context {
 
   /**
    * End the response
-   * 
+   *
    * Ends the response optionally with data. This is an alias for send().
-   * 
+   *
    * @param {*} [data] - Optional data to send before ending
    * @returns {Context} The context instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * ctx.status(204).end(); // No content
    * ctx.end('Final message');
@@ -680,7 +683,7 @@ class Context {
       return;
     }
     this.res.statusCode = this.statusCode;
-    Object.keys(this.responseHeaders).forEach(name => {
+    Object.keys(this.responseHeaders).forEach((name) => {
       this.res.setHeader(name, this.responseHeaders[name]);
     });
   }
@@ -767,7 +770,7 @@ class Context {
     if (/[\x00-\x1F\x7F]/.test(stringValue)) {
       throw new Error('Cookie value cannot contain control characters');
     }
-    
+
     let cookieString = `${name}=${encodeURIComponent(value)}`;
 
     if (options.domain) {
@@ -817,10 +820,13 @@ class Context {
       }
 
       const validSameSite = ['Strict', 'Lax', 'None'];
-      const sameSiteValue = sameSiteStr.charAt(0).toUpperCase() + sameSiteStr.slice(1).toLowerCase();
+      const sameSiteValue =
+        sameSiteStr.charAt(0).toUpperCase() + sameSiteStr.slice(1).toLowerCase();
 
       if (!validSameSite.includes(sameSiteValue)) {
-        throw new Error(`Invalid SameSite value: ${options.sameSite}. Must be 'Strict', 'Lax', or 'None'`);
+        throw new Error(
+          `Invalid SameSite value: ${options.sameSite}. Must be 'Strict', 'Lax', or 'None'`
+        );
       }
       cookieString += `; SameSite=${sameSiteValue}`;
     }
@@ -834,7 +840,7 @@ class Context {
     } else {
       this.responseHeaders['set-cookie'] = [cookieString];
     }
-    
+
     return this;
   }
 
@@ -842,7 +848,7 @@ class Context {
     const clearOptions = {
       ...options,
       expires: new Date(0),
-      maxAge: 0
+      maxAge: 0,
     };
     return this.setCookie(name, '', clearOptions);
   }
@@ -869,8 +875,10 @@ class Context {
     const target = parseMediaRange(normalizeMediaType(type));
     if (!contentType || !target) return false;
 
-    return (target.type === '*' || target.type === contentType.type) &&
-      (target.subtype === '*' || target.subtype === contentType.subtype);
+    return (
+      (target.type === '*' || target.type === contentType.type) &&
+      (target.subtype === '*' || target.subtype === contentType.subtype)
+    );
   }
 
   /**
@@ -891,14 +899,16 @@ class Context {
    * ctx.accepts(['html', 'json']); // 'json'
    */
   accepts(types) {
-    const offered = (typeof types === 'string' ? [types] : Array.isArray(types) ? types : [])
-      .filter(type => typeof type === 'string');
+    const offered = (
+      typeof types === 'string' ? [types] : Array.isArray(types) ? types : []
+    ).filter((type) => typeof type === 'string');
     if (offered.length === 0) return false;
 
     const header = this.get('accept');
     if (!header || !header.trim()) return offered[0];
 
-    const ranges = header.split(',')
+    const ranges = header
+      .split(',')
       .map((part, index) => {
         const range = parseMediaRange(part);
         return range && { ...range, index };
@@ -921,11 +931,21 @@ class Context {
         }
       }
       if (!match || match.q <= 0) return;
-      const candidate = { type, q: match.q, specificity: match.specificity, index: match.index, offerIndex };
-      if (!best ||
+      const candidate = {
+        type,
+        q: match.q,
+        specificity: match.specificity,
+        index: match.index,
+        offerIndex,
+      };
+      if (
+        !best ||
         candidate.q > best.q ||
         (candidate.q === best.q && candidate.specificity > best.specificity) ||
-        (candidate.q === best.q && candidate.specificity === best.specificity && candidate.index < best.index)) {
+        (candidate.q === best.q &&
+          candidate.specificity === best.specificity &&
+          candidate.index < best.index)
+      ) {
         best = candidate;
       }
     });
@@ -960,8 +980,8 @@ class Context {
       if (noneMatch.trim() === '*') return true;
       const etag = this.getHeader('etag');
       if (!etag) return false;
-      const weakless = tag => String(tag).trim().replace(/^W\//, '');
-      return noneMatch.split(',').some(tag => weakless(tag) === weakless(etag));
+      const weakless = (tag) => String(tag).trim().replace(/^W\//, '');
+      return noneMatch.split(',').some((tag) => weakless(tag) === weakless(etag));
     }
 
     const lastModified = Date.parse(this.getHeader('last-modified'));
@@ -994,7 +1014,7 @@ class Context {
     const ipv4 = /^(\d{1,3}\.){3}\d{1,3}$/;
     if (ipv4.test(ip)) {
       const octets = ip.split('.');
-      return octets.every(o => {
+      return octets.every((o) => {
         const num = parseInt(o, 10);
         return num >= 0 && num <= 255;
       });
@@ -1032,9 +1052,7 @@ class Context {
     }
 
     // Fall back to connection IP
-    return this.req.connection?.remoteAddress ||
-           this.req.socket?.remoteAddress ||
-           '0.0.0.0';
+    return this.req.connection?.remoteAddress || this.req.socket?.remoteAddress || '0.0.0.0';
   }
 
   /**
@@ -1058,8 +1076,8 @@ class Context {
 
     return forwarded
       .split(/\s*,\s*/)
-      .map(ip => ip.trim())
-      .filter(ip => ip && this._isValidIP(ip));
+      .map((ip) => ip.trim())
+      .filter((ip) => ip && this._isValidIP(ip));
   }
 
   protocol() {
@@ -1083,7 +1101,7 @@ class Context {
   port() {
     const host = this.host();
     const portMatch = host.match(/:(\d+)$/);
-    return portMatch ? parseInt(portMatch[1], 10) : (this.secure() ? 443 : 80);
+    return portMatch ? parseInt(portMatch[1], 10) : this.secure() ? 443 : 80;
   }
 
   subdomains() {
@@ -1100,7 +1118,7 @@ class Context {
   charset() {
     const contentType = this.get('content-type');
     if (!contentType) return '';
-    
+
     const match = contentType.match(/charset=([^;]+)/);
     return match ? match[1] : '';
   }
@@ -1124,10 +1142,10 @@ class Context {
       headers: this.headers,
       cookies: this.cookies,
       statusCode: this.statusCode,
-      responded: this.responded
+      responded: this.responded,
     };
   }
-  
+
   /**
    * Initialize context with new request/response (for object pooling)
    * @param {IncomingMessage} req - HTTP request
@@ -1140,19 +1158,19 @@ class Context {
     this.app = app;
     this.responded = false;
     this.statusCode = 200;
-    
+
     this.initializeUrl();
     this.initializeHeaders();
     this.initializeQuery();
     this.initializeCookies();
-    
+
     this.params = {};
     this.body = null;
     this.files = null;
     this.session = null;
     this.state = {};
   }
-  
+
   /**
    * Reset context for object pooling
    */
@@ -1185,7 +1203,7 @@ const MEDIA_TYPE_SHORTHANDS = {
   multipart: 'multipart/form-data',
   text: 'text/plain',
   html: 'text/html',
-  xml: 'application/xml'
+  xml: 'application/xml',
 };
 
 /**
@@ -1198,7 +1216,9 @@ const MEDIA_TYPE_SHORTHANDS = {
 function normalizeMediaType(type) {
   if (typeof type !== 'string') return '';
   const lower = type.trim().toLowerCase();
-  return Object.prototype.hasOwnProperty.call(MEDIA_TYPE_SHORTHANDS, lower) ? MEDIA_TYPE_SHORTHANDS[lower] : lower;
+  return Object.prototype.hasOwnProperty.call(MEDIA_TYPE_SHORTHANDS, lower)
+    ? MEDIA_TYPE_SHORTHANDS[lower]
+    : lower;
 }
 
 /**
@@ -1211,11 +1231,13 @@ function normalizeMediaType(type) {
 function parseMediaRange(value) {
   if (typeof value !== 'string') return null;
   const [mediaType, ...params] = value.split(';');
-  const match = /^([\w!#$%&'*+.^`|~-]+)\/([\w!#$%&'*+.^`|~-]+)$/.exec(mediaType.trim().toLowerCase());
+  const match = /^([\w!#$%&'*+.^`|~-]+)\/([\w!#$%&'*+.^`|~-]+)$/.exec(
+    mediaType.trim().toLowerCase()
+  );
   if (!match) return null;
   let q = 1;
   for (const param of params) {
-    const [name, raw] = param.split('=').map(part => part && part.trim());
+    const [name, raw] = param.split('=').map((part) => part && part.trim());
     if (name && name.toLowerCase() === 'q') {
       const parsed = Number(raw);
       q = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0), 1) : 1;

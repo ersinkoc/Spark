@@ -15,7 +15,7 @@ class FastifyBenchmark {
 
     // Run Spark benchmarks optimized for Fastify comparison
     await this.benchmarkSpark();
-    
+
     // Show Fastify equivalent
     this.printFastifyExample();
   }
@@ -44,7 +44,7 @@ class FastifyBenchmark {
     console.log('-'.repeat(40));
 
     const app = new Spark();
-    
+
     // Simple schema validation
     const validateUser = (data) => {
       if (!data.name || typeof data.name !== 'string') {
@@ -85,7 +85,7 @@ class FastifyBenchmark {
     // Async route handlers
     router.get('/async', async (ctx) => {
       // Simulate async operation
-      await new Promise(resolve => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
       ctx.body = { result: 'async complete' };
     });
 
@@ -119,9 +119,9 @@ class FastifyBenchmark {
     });
 
     router.get('/users/:id/posts/:postId', (ctx) => {
-      ctx.body = { 
+      ctx.body = {
         userId: ctx.params.id,
-        postId: ctx.params.postId
+        postId: ctx.params.postId,
       };
     });
 
@@ -148,12 +148,12 @@ class FastifyBenchmark {
     console.log('-'.repeat(40));
 
     const app = new Spark();
-    
+
     // Request validation middleware
     const validate = (rules) => {
       return async (ctx, next) => {
         const errors = [];
-        
+
         // Validate query params
         if (rules.query) {
           for (const [key, rule] of Object.entries(rules.query)) {
@@ -166,7 +166,7 @@ class FastifyBenchmark {
             }
           }
         }
-        
+
         // Validate body
         if (rules.body && ctx.request.body) {
           for (const [key, rule] of Object.entries(rules.body)) {
@@ -179,29 +179,31 @@ class FastifyBenchmark {
             }
           }
         }
-        
+
         if (errors.length > 0) {
           ctx.status = 400;
           ctx.body = { errors };
           return;
         }
-        
+
         await next();
       };
     };
 
-    app.use(validate({
-      query: {
-        limit: { type: 'number' },
-        offset: { type: 'number' }
-      }
-    }));
+    app.use(
+      validate({
+        query: {
+          limit: { type: 'number' },
+          offset: { type: 'number' },
+        },
+      })
+    );
 
     app.use((ctx) => {
-      ctx.body = { 
+      ctx.body = {
         data: 'Validated successfully',
         limit: parseInt(ctx.query.limit) || 10,
-        offset: parseInt(ctx.query.offset) || 0
+        offset: parseInt(ctx.query.offset) || 0,
       };
     });
 
@@ -214,11 +216,11 @@ class FastifyBenchmark {
     console.log('-'.repeat(40));
 
     const app = new Spark();
-    
+
     // Custom serialization
     app.use(async (ctx, next) => {
       await next();
-      
+
       // Fast serialization for specific types
       if (ctx.body && typeof ctx.body === 'object') {
         ctx.set('Content-Type', 'application/json');
@@ -230,21 +232,23 @@ class FastifyBenchmark {
     app.use((ctx) => {
       // Return complex object
       ctx.body = {
-        users: Array(10).fill(null).map((_, i) => ({
-          id: i + 1,
-          name: `User ${i + 1}`,
-          email: `user${i + 1}@example.com`,
-          profile: {
-            age: 25 + i,
-            location: 'City',
-            interests: ['coding', 'reading', 'gaming']
-          }
-        })),
+        users: Array(10)
+          .fill(null)
+          .map((_, i) => ({
+            id: i + 1,
+            name: `User ${i + 1}`,
+            email: `user${i + 1}@example.com`,
+            profile: {
+              age: 25 + i,
+              location: 'City',
+              interests: ['coding', 'reading', 'gaming'],
+            },
+          })),
         meta: {
           total: 10,
           page: 1,
-          limit: 10
-        }
+          limit: 10,
+        },
       };
     });
 
@@ -258,7 +262,7 @@ class FastifyBenchmark {
         const server = app.server;
         const port = server.address().port;
         const http = require('http');
-        
+
         // Warmup
         for (let i = 0; i < 1000; i++) {
           await this.makeRequest(port, path);
@@ -272,14 +276,14 @@ class FastifyBenchmark {
         const latencies = [];
 
         // Use connection pooling for better performance
-        const agent = new http.Agent({ 
+        const agent = new http.Agent({
           keepAlive: true,
-          maxSockets: 50
+          maxSockets: 50,
         });
 
         while (Date.now() - start < duration) {
           const reqStart = process.hrtime.bigint();
-          
+
           try {
             await this.makeRequest(port, path, agent);
             const reqEnd = process.hrtime.bigint();
@@ -293,7 +297,7 @@ class FastifyBenchmark {
 
         agent.destroy();
         const actualDuration = Date.now() - start;
-        
+
         // Calculate stats
         latencies.sort((a, b) => a - b);
         const results = {
@@ -308,8 +312,8 @@ class FastifyBenchmark {
             p50: latencies[Math.floor(latencies.length * 0.5)] || 0,
             p90: latencies[Math.floor(latencies.length * 0.9)] || 0,
             p95: latencies[Math.floor(latencies.length * 0.95)] || 0,
-            p99: latencies[Math.floor(latencies.length * 0.99)] || 0
-          }
+            p99: latencies[Math.floor(latencies.length * 0.99)] || 0,
+          },
         };
 
         server.close();
@@ -325,9 +329,9 @@ class FastifyBenchmark {
         hostname: 'localhost',
         port,
         path,
-        agent
+        agent,
       };
-      
+
       const req = http.get(options, (res) => {
         res.on('data', () => {});
         res.on('end', resolve);
@@ -360,7 +364,7 @@ class FastifyBenchmark {
     console.log('\n' + '='.repeat(60));
     console.log('Fastify Equivalent Code:');
     console.log('='.repeat(60));
-    
+
     console.log(`
 // JSON Schema Validation
 const fastify = require('fastify')();
@@ -408,7 +412,7 @@ for (let i = 0; i < 500; i++) {
 // Start server
 fastify.listen({ port: 3000 });
 `);
-    
+
     console.log('\n' + '='.repeat(60));
   }
 }
@@ -416,21 +420,24 @@ fastify.listen({ port: 3000 });
 // Run benchmark
 if (require.main === module) {
   const benchmark = new FastifyBenchmark();
-  benchmark.run().then(() => {
-    console.log('\n📊 Benchmark Complete!');
-    console.log('\nFastify Performance Characteristics:');
-    console.log('- Schema-based validation and serialization');
-    console.log('- Highly optimized router');
-    console.log('- Built for maximum throughput');
-    console.log('\nSpark Advantages:');
-    console.log('- Zero dependencies (Fastify has 14+ dependencies)');
-    console.log('- Simpler codebase');
-    console.log('- Native async/await support');
-    console.log('- Comparable performance with less complexity\n');
-  }).catch(error => {
-    console.error('Benchmark failed:', error);
-    process.exit(1);
-  });
+  benchmark
+    .run()
+    .then(() => {
+      console.log('\n📊 Benchmark Complete!');
+      console.log('\nFastify Performance Characteristics:');
+      console.log('- Schema-based validation and serialization');
+      console.log('- Highly optimized router');
+      console.log('- Built for maximum throughput');
+      console.log('\nSpark Advantages:');
+      console.log('- Zero dependencies (Fastify has 14+ dependencies)');
+      console.log('- Simpler codebase');
+      console.log('- Native async/await support');
+      console.log('- Comparable performance with less complexity\n');
+    })
+    .catch((error) => {
+      console.error('Benchmark failed:', error);
+      process.exit(1);
+    });
 }
 
 module.exports = FastifyBenchmark;

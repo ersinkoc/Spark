@@ -2,20 +2,22 @@ import { describe, it, expect } from 'vitest';
 import http from 'node:http';
 import { spark, serve, request, createApp, listen, delay } from './helpers.mjs';
 
-const timeouts = () => process.getActiveResourcesInfo().filter(name => name === 'Timeout').length;
+const timeouts = () => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
 
 describe('server lifecycle and graceful shutdown', () => {
   it('listen() accepts (callback), (port, callback) and (port, host, callback)', async () => {
     const a = createApp({ port: 0, host: '127.0.0.1' });
-    await new Promise(resolve => a.listen(resolve));
+    await new Promise((resolve) => a.listen(resolve));
     expect(a.listening).toBe(true);
     await a.close();
     expect(a.listening).toBe(false);
 
     const b = createApp({ host: '127.0.0.1' });
     let listeningEvent = false;
-    b.on('listening', () => { listeningEvent = true; });
-    await new Promise(resolve => b.listen(0, resolve));
+    b.on('listening', () => {
+      listeningEvent = true;
+    });
+    await new Promise((resolve) => b.listen(0, resolve));
     expect(listeningEvent).toBe(true);
     await b.close();
   });
@@ -28,14 +30,16 @@ describe('server lifecycle and graceful shutdown', () => {
   });
 
   it('closes promptly with idle keep-alive connections and leaves no timers behind', async () => {
-    const { app, port } = await serve(app => app.get('/', ctx => ctx.text('ok')));
+    const { app, port } = await serve((app) => app.get('/', (ctx) => ctx.text('ok')));
     const agent = new http.Agent({ keepAlive: true });
     try {
       await request(port, { agent });
       await request(port, { agent });
       const timersBefore = timeouts();
       let closed = false;
-      app.on('close', () => { closed = true; });
+      app.on('close', () => {
+        closed = true;
+      });
       const start = Date.now();
       await app.close();
       expect(Date.now() - start).toBeLessThan(1000);
@@ -47,10 +51,12 @@ describe('server lifecycle and graceful shutdown', () => {
   });
 
   it('lets an in-flight request finish before close() resolves', async () => {
-    const { app, port } = await serve(app => app.get('/slow', async ctx => {
-      await delay(200);
-      ctx.text('finished');
-    }));
+    const { app, port } = await serve((app) =>
+      app.get('/slow', async (ctx) => {
+        await delay(200);
+        ctx.text('finished');
+      })
+    );
     const pending = request(port, { path: '/slow' });
     await delay(50);
     const closing = app.close();
@@ -62,8 +68,10 @@ describe('server lifecycle and graceful shutdown', () => {
   });
 
   it('destroys connections still open after shutdownTimeout', async () => {
-    const { app, port } = await serve(app => app.get('/hang', () => new Promise(() => {})), { shutdownTimeout: 100 });
-    const pending = request(port, { path: '/hang', timeout: 3000 }).catch(error => error);
+    const { app, port } = await serve((app) => app.get('/hang', () => new Promise(() => {})), {
+      shutdownTimeout: 100,
+    });
+    const pending = request(port, { path: '/hang', timeout: 3000 }).catch((error) => error);
     await delay(50);
     const start = Date.now();
     await app.close();
@@ -78,7 +86,7 @@ describe('server lifecycle and graceful shutdown', () => {
     const originalError = console.error;
     console.error = () => {};
     try {
-      const { app } = await serve(app => {
+      const { app } = await serve((app) => {
         app.use(mw);
         app.onShutdown(() => {
           throw new Error('cleanup failed');
@@ -94,14 +102,25 @@ describe('server lifecycle and graceful shutdown', () => {
   });
 
   it('runs cleanup after in-flight requests finish, once per listen()/close() cycle (previously before, and only once)', async () => {
-    const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
+    const deferred = () => {
+      let resolve;
+      const promise = new Promise((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    };
     const entered = deferred();
     const gate = deferred();
     let requestDone = false;
     const seen = [];
     const app = createApp();
     app.onShutdown(() => seen.push(requestDone));
-    app.get('/slow', async ctx => { entered.resolve(); await gate.promise; requestDone = true; ctx.text('ok'); });
+    app.get('/slow', async (ctx) => {
+      entered.resolve();
+      await gate.promise;
+      requestDone = true;
+      ctx.text('ok');
+    });
     const port = await listen(app);
     const pending = request(port, { path: '/slow' });
     await entered.promise;
@@ -119,7 +138,7 @@ describe('server lifecycle and graceful shutdown', () => {
 
   it('rate limiter cleanup is registered and clears its interval', async () => {
     const limiter = spark.rateLimit({ max: 5 });
-    const { app } = await serve(app => app.use(limiter));
+    const { app } = await serve((app) => app.use(limiter));
     await app.close();
     expect(typeof limiter.cleanup).toBe('function');
   });
@@ -128,7 +147,9 @@ describe('server lifecycle and graceful shutdown', () => {
     const { app } = await serve(() => {});
     const originalExit = process.exit;
     const exits = [];
-    process.exit = code => { exits.push(code); };
+    process.exit = (code) => {
+      exits.push(code);
+    };
     try {
       await app.gracefulShutdown(1);
       await app.gracefulShutdown(0); // ignored: already shutting down
@@ -145,7 +166,9 @@ describe('server lifecycle and graceful shutdown', () => {
     const originalExit = process.exit;
     const originalError = console.error;
     const exits = [];
-    process.exit = code => { exits.push(code); };
+    process.exit = (code) => {
+      exits.push(code);
+    };
     console.error = () => {};
     try {
       handler(new Error('boom'));
@@ -158,10 +181,13 @@ describe('server lifecycle and graceful shutdown', () => {
   });
 
   it('can keep running after uncaught exceptions/rejections when configured', async () => {
-    const { app } = await serve(() => {}, { exitOnUncaughtException: false, exitOnUnhandledRejection: false });
+    const { app } = await serve(() => {}, {
+      exitOnUncaughtException: false,
+      exitOnUnhandledRejection: false,
+    });
     const seen = [];
-    app.on('uncaughtException', e => seen.push(e.message));
-    app.on('unhandledRejection', e => seen.push(e.message));
+    app.on('uncaughtException', (e) => seen.push(e.message));
+    app.on('unhandledRejection', (e) => seen.push(e.message));
     const originalError = console.error;
     console.error = () => {};
     try {

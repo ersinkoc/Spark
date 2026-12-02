@@ -97,7 +97,7 @@ function rateLimit(options = {}) {
     skipFailedRequests: options.skipFailedRequests || false,
     // SECURITY: Pass maxKeys to MemoryStore to prevent unbounded memory growth
     store: options.store || new MemoryStore({ maxKeys: options.maxKeys }),
-    ...options
+    ...options,
   };
 
   // Start cleanup interval
@@ -108,7 +108,7 @@ function rateLimit(options = {}) {
     cleanupInterval = setInterval(() => {
       opts.store.cleanup();
     }, cleanupPeriod);
-    
+
     // Allow cleanup interval to be stopped when server shuts down
     if (cleanupInterval.unref) {
       cleanupInterval.unref();
@@ -116,7 +116,7 @@ function rateLimit(options = {}) {
   }
 
   const middleware = async (ctx, next) => {
-    if (typeof opts.skip === 'function' && await opts.skip(ctx)) {
+    if (typeof opts.skip === 'function' && (await opts.skip(ctx))) {
       return next();
     }
 
@@ -131,7 +131,7 @@ function rateLimit(options = {}) {
 
     if (totalHits <= opts.max) {
       await next();
-      
+
       if (opts.skipSuccessfulRequests && ctx.statusCode >= 200 && ctx.statusCode < 300) {
         await opts.store.decrement(key);
       }
@@ -139,7 +139,7 @@ function rateLimit(options = {}) {
       if (opts.onLimitReached) {
         opts.onLimitReached(ctx, opts);
       }
-      
+
       return opts.handler(ctx, opts, resetTime);
     }
 
@@ -147,7 +147,7 @@ function rateLimit(options = {}) {
       await opts.store.decrement(key);
     }
   };
-  
+
   // Attach cleanup method to middleware for manual cleanup
   middleware.cleanup = () => {
     if (cleanupInterval) {
@@ -158,10 +158,10 @@ function rateLimit(options = {}) {
       opts.store.cleanup();
     }
   };
-  
+
   // Attach store for external access if needed
   middleware.store = opts.store;
-  
+
   return middleware;
 }
 
@@ -174,7 +174,7 @@ function defaultHandler(ctx, opts, resetTime) {
   ctx.set('Retry-After', Math.max(1, Math.ceil(retryAfterMs / 1000)));
   ctx.status(opts.statusCode).json({
     error: 'Too Many Requests',
-    message: opts.message
+    message: opts.message,
   });
 }
 
@@ -189,7 +189,7 @@ function slowDown(options = {}) {
     keyGenerator: options.keyGenerator || defaultKeyGenerator,
     // SECURITY FIX (BUG-SEC-009): Pass maxKeys to prevent memory exhaustion in slowDown
     store: options.store || new MemoryStore({ maxKeys: options.maxKeys }),
-    ...options
+    ...options,
   };
 
   // Start cleanup interval for slowDown store
@@ -199,7 +199,7 @@ function slowDown(options = {}) {
     cleanupInterval = setInterval(() => {
       opts.store.cleanup();
     }, cleanupPeriod);
-    
+
     if (cleanupInterval.unref) {
       cleanupInterval.unref();
     }
@@ -210,12 +210,9 @@ function slowDown(options = {}) {
     const { totalHits } = await opts.store.incr(key, opts.windowMs);
 
     if (totalHits > opts.delayAfter) {
-      const delay = Math.min(
-        (totalHits - opts.delayAfter) * opts.delayMs,
-        opts.maxDelayMs
-      );
-      
-      await new Promise(resolve => setTimeout(resolve, delay));
+      const delay = Math.min((totalHits - opts.delayAfter) * opts.delayMs, opts.maxDelayMs);
+
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
 
     await next();
@@ -228,7 +225,7 @@ function slowDown(options = {}) {
       await opts.store.decrement(key);
     }
   };
-  
+
   // Attach cleanup method
   middleware.cleanup = () => {
     if (cleanupInterval) {
@@ -239,9 +236,9 @@ function slowDown(options = {}) {
       opts.store.cleanup();
     }
   };
-  
+
   middleware.store = opts.store;
-  
+
   return middleware;
 }
 
@@ -256,20 +253,20 @@ class TokenBucket {
 
   consume(tokens = 1) {
     this.refill();
-    
+
     if (this.tokens >= tokens) {
       this.tokens -= tokens;
       return true;
     }
-    
+
     return false;
   }
 
   refill() {
     const now = Date.now();
     const timePassed = now - this.lastRefill;
-    const tokensToAdd = Math.floor(timePassed / this.refillPeriod * this.refillRate);
-    
+    const tokensToAdd = Math.floor((timePassed / this.refillPeriod) * this.refillRate);
+
     if (tokensToAdd > 0) {
       this.tokens = Math.min(this.capacity, this.tokens + tokensToAdd);
       this.lastRefill = now;
@@ -287,36 +284,39 @@ function tokenBucket(options = {}) {
     statusCode: options.statusCode || 429,
     cleanupPeriod: options.cleanupPeriod || 300000, // 5 minutes
     maxBuckets: options.maxBuckets || 10000, // Maximum number of buckets to prevent memory leak
-    ...options
+    ...options,
   };
 
   const buckets = new Map();
   const lastActivity = new Map();
-  
+
   // Cleanup old buckets
-  const cleanupInterval = setInterval(() => {
-    const now = Date.now();
-    const keysToDelete = [];
-    
-    for (const [key, timestamp] of lastActivity) {
-      if (now - timestamp > opts.cleanupPeriod) {
-        keysToDelete.push(key);
+  const cleanupInterval = setInterval(
+    () => {
+      const now = Date.now();
+      const keysToDelete = [];
+
+      for (const [key, timestamp] of lastActivity) {
+        if (now - timestamp > opts.cleanupPeriod) {
+          keysToDelete.push(key);
+        }
       }
-    }
-    
-    for (const key of keysToDelete) {
-      buckets.delete(key);
-      lastActivity.delete(key);
-    }
-  }, Math.max(60000, opts.cleanupPeriod / 4));
-  
+
+      for (const key of keysToDelete) {
+        buckets.delete(key);
+        lastActivity.delete(key);
+      }
+    },
+    Math.max(60000, opts.cleanupPeriod / 4)
+  );
+
   if (cleanupInterval.unref) {
     cleanupInterval.unref();
   }
 
   const middleware = async (ctx, next) => {
     const key = opts.keyGenerator(ctx);
-    
+
     // Prevent unlimited growth
     if (!buckets.has(key) && buckets.size >= opts.maxBuckets) {
       // SECURITY: Remove least recently used bucket (LRU eviction)
@@ -334,24 +334,24 @@ function tokenBucket(options = {}) {
         lastActivity.delete(oldestKey);
       }
     }
-    
+
     if (!buckets.has(key)) {
       buckets.set(key, new TokenBucket(opts.capacity, opts.refillRate, opts.refillPeriod));
     }
 
     const bucket = buckets.get(key);
     lastActivity.set(key, Date.now());
-    
+
     if (bucket.consume()) {
       await next();
     } else {
       ctx.status(opts.statusCode).json({
         error: 'Too Many Requests',
-        message: opts.message
+        message: opts.message,
       });
     }
   };
-  
+
   // Attach cleanup method
   middleware.cleanup = () => {
     if (cleanupInterval) {
@@ -360,7 +360,7 @@ function tokenBucket(options = {}) {
     buckets.clear();
     lastActivity.clear();
   };
-  
+
   return middleware;
 }
 

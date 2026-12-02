@@ -19,7 +19,7 @@ class KoaBenchmark {
 
     // Run Spark benchmarks in Koa-style
     await this.benchmarkSpark();
-    
+
     // Show Koa equivalent
     this.printKoaExample();
   }
@@ -48,7 +48,7 @@ class KoaBenchmark {
     console.log('-'.repeat(40));
 
     const app = new Spark();
-    
+
     // Minimal handler
     app.use(async (ctx) => {
       ctx.body = 'Hello World';
@@ -106,7 +106,7 @@ class KoaBenchmark {
     app.use(async (ctx, next) => {
       ctx.request.customData = {
         timestamp: Date.now(),
-        processed: true
+        processed: true,
       };
       await next();
     });
@@ -118,7 +118,7 @@ class KoaBenchmark {
         ctx.body = {
           ...ctx.body,
           requestId: ctx.state.requestId,
-          user: ctx.state.user
+          user: ctx.state.user,
         };
       }
     });
@@ -128,7 +128,7 @@ class KoaBenchmark {
       ctx.type = 'json';
       ctx.body = {
         message: 'Context manipulation test',
-        customData: ctx.request.customData
+        customData: ctx.request.customData,
       };
     });
 
@@ -150,7 +150,7 @@ class KoaBenchmark {
         ctx.status = err.status || 500;
         ctx.body = {
           error: err.message,
-          status: ctx.status
+          status: ctx.status,
         };
         // In real app: ctx.app.emit('error', err, ctx);
       }
@@ -185,9 +185,9 @@ class KoaBenchmark {
     app.use(async (ctx, next) => {
       // Before
       ctx.state.cascade = ['first-before'];
-      
+
       await next();
-      
+
       // After
       ctx.state.cascade.push('first-after');
       ctx.set('X-Cascade', ctx.state.cascade.join(','));
@@ -196,9 +196,9 @@ class KoaBenchmark {
     app.use(async (ctx, next) => {
       // Before
       ctx.state.cascade.push('second-before');
-      
+
       await next();
-      
+
       // After
       ctx.state.cascade.push('second-after');
     });
@@ -206,9 +206,9 @@ class KoaBenchmark {
     app.use(async (ctx, next) => {
       // Before
       ctx.state.cascade.push('third-before');
-      
+
       await next();
-      
+
       // After
       ctx.state.cascade.push('third-after');
     });
@@ -218,7 +218,7 @@ class KoaBenchmark {
       ctx.state.cascade.push('core');
       ctx.body = {
         message: 'Cascading complete',
-        cascade: ctx.state.cascade
+        cascade: ctx.state.cascade,
       };
     });
 
@@ -232,7 +232,7 @@ class KoaBenchmark {
         const server = app.server;
         const port = server.address().port;
         const http = require('http');
-        
+
         // Warmup
         for (let i = 0; i < 1000; i++) {
           await this.makeRequest(port, path);
@@ -246,14 +246,14 @@ class KoaBenchmark {
         const latencies = [];
 
         // Use connection pooling
-        const agent = new http.Agent({ 
+        const agent = new http.Agent({
           keepAlive: true,
-          maxSockets: 10
+          maxSockets: 10,
         });
 
         while (Date.now() - start < duration) {
           const reqStart = process.hrtime.bigint();
-          
+
           try {
             await this.makeRequest(port, path, agent);
             const reqEnd = process.hrtime.bigint();
@@ -267,7 +267,7 @@ class KoaBenchmark {
 
         agent.destroy();
         const actualDuration = Date.now() - start;
-        
+
         // Calculate stats
         latencies.sort((a, b) => a - b);
         const results = {
@@ -282,8 +282,8 @@ class KoaBenchmark {
             p50: latencies[Math.floor(latencies.length * 0.5)] || 0,
             p90: latencies[Math.floor(latencies.length * 0.9)] || 0,
             p95: latencies[Math.floor(latencies.length * 0.95)] || 0,
-            p99: latencies[Math.floor(latencies.length * 0.99)] || 0
-          }
+            p99: latencies[Math.floor(latencies.length * 0.99)] || 0,
+          },
         };
 
         server.close();
@@ -299,9 +299,9 @@ class KoaBenchmark {
         hostname: 'localhost',
         port,
         path,
-        agent
+        agent,
       };
-      
+
       const req = http.get(options, (res) => {
         res.on('data', () => {});
         res.on('end', resolve);
@@ -334,7 +334,7 @@ class KoaBenchmark {
     console.log('\n' + '='.repeat(60));
     console.log('Koa Equivalent Code:');
     console.log('='.repeat(60));
-    
+
     console.log(`
 // Minimal Core
 const Koa = require('koa');
@@ -402,7 +402,7 @@ app.use(async ctx => {
 
 // Output: Before 1 -> Before 2 -> Core handler -> After 2 -> After 1
 `);
-    
+
     console.log('\n' + '='.repeat(60));
   }
 }
@@ -410,21 +410,24 @@ app.use(async ctx => {
 // Run benchmark
 if (require.main === module) {
   const benchmark = new KoaBenchmark();
-  benchmark.run().then(() => {
-    console.log('\n📊 Benchmark Complete!');
-    console.log('\nKoa Comparison:');
-    console.log('- Both use similar middleware patterns');
-    console.log('- Both emphasize async/await');
-    console.log('- Both have minimal cores');
-    console.log('\nSpark Advantages:');
-    console.log('- Zero dependencies (Koa has 24+ dependencies)');
-    console.log('- Built-in middleware (vs Koa\'s separate packages)');
-    console.log('- Similar or better performance');
-    console.log('- Easier deployment (single package)\n');
-  }).catch(error => {
-    console.error('Benchmark failed:', error);
-    process.exit(1);
-  });
+  benchmark
+    .run()
+    .then(() => {
+      console.log('\n📊 Benchmark Complete!');
+      console.log('\nKoa Comparison:');
+      console.log('- Both use similar middleware patterns');
+      console.log('- Both emphasize async/await');
+      console.log('- Both have minimal cores');
+      console.log('\nSpark Advantages:');
+      console.log('- Zero dependencies (Koa has 24+ dependencies)');
+      console.log("- Built-in middleware (vs Koa's separate packages)");
+      console.log('- Similar or better performance');
+      console.log('- Easier deployment (single package)\n');
+    })
+    .catch((error) => {
+      console.error('Benchmark failed:', error);
+      process.exit(1);
+    });
 }
 
 module.exports = KoaBenchmark;

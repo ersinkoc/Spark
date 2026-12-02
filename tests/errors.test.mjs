@@ -1,6 +1,15 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { Readable } from 'node:stream';
-import { spark, serve, request, rawRequest, statusLine, delay, createApp, listen } from './helpers.mjs';
+import {
+  spark,
+  serve,
+  request,
+  rawRequest,
+  statusLine,
+  delay,
+  createApp,
+  listen,
+} from './helpers.mjs';
 
 const originalEnv = process.env.NODE_ENV;
 afterEach(() => {
@@ -9,23 +18,23 @@ afterEach(() => {
 
 describe('error handling', () => {
   it('turns an async handler rejection into a 500 without leaking the message, and keeps serving', async () => {
-    const { port, app } = await serve(app => {
+    const { port, app } = await serve((app) => {
       app.get('/boom', async () => {
         await delay(1);
         throw new Error('db password=hunter2');
       });
-      app.get('/ok', ctx => ctx.text('still alive'));
+      app.get('/ok', (ctx) => ctx.text('still alive'));
     });
     const res = await request(port, { path: '/boom' });
     expect(res.status).toBe(500);
     expect(res.json()).toEqual({ status: 500, error: 'Internal Server Error' });
     expect(res.text).not.toContain('hunter2');
-    expect(app.errors.map(e => e.message)).toEqual(['db password=hunter2']);
+    expect(app.errors.map((e) => e.message)).toEqual(['db password=hunter2']);
     expect((await request(port, { path: '/ok' })).text).toBe('still alive');
   });
 
   it('handles synchronous throws, rejected next() and next(error)', async () => {
-    const { port } = await serve(app => {
+    const { port } = await serve((app) => {
       app.get('/sync', () => {
         throw new Error('sync');
       });
@@ -42,7 +51,7 @@ describe('error handling', () => {
   });
 
   it('exposes 4xx details but not 5xx details outside development', async () => {
-    const { port } = await serve(app => {
+    const { port } = await serve((app) => {
       app.get('/400', () => {
         const err = spark.errors.badRequest('bad input');
         err.details = { field: 'name' };
@@ -55,23 +64,31 @@ describe('error handling', () => {
       });
     });
     expect((await request(port, { path: '/400' })).json()).toEqual({
-      status: 400, error: 'bad input', code: 'BAD_REQUEST', details: { field: 'name' }
+      status: 400,
+      error: 'bad input',
+      code: 'BAD_REQUEST',
+      details: { field: 'name' },
     });
-    expect((await request(port, { path: '/503' })).json()).toEqual({ status: 503, error: 'Internal Server Error' });
+    expect((await request(port, { path: '/503' })).json()).toEqual({
+      status: 503,
+      error: 'Internal Server Error',
+    });
   });
 
   it('includes message and stack in development mode', async () => {
     process.env.NODE_ENV = 'development';
-    const { port } = await serve(app => app.get('/dev', () => {
-      throw new Error('visible in dev');
-    }));
+    const { port } = await serve((app) =>
+      app.get('/dev', () => {
+        throw new Error('visible in dev');
+      })
+    );
     const body = (await request(port, { path: '/dev' })).json();
     expect(body.error).toBe('visible in dev');
     expect(body.stack).toContain('visible in dev');
   });
 
   it('falls back to 500 for invalid error status codes instead of hanging', async () => {
-    const { port } = await serve(app => {
+    const { port } = await serve((app) => {
       app.get('/weird', () => {
         const err = new Error('weird');
         err.status = 'not-a-number';
@@ -94,10 +111,12 @@ describe('error handling', () => {
   });
 
   it('ignores errors thrown after the response was sent', async () => {
-    const { port, app } = await serve(app => app.get('/late', ctx => {
-      ctx.text('done');
-      throw new Error('after send');
-    }));
+    const { port, app } = await serve((app) =>
+      app.get('/late', (ctx) => {
+        ctx.text('done');
+        throw new Error('after send');
+      })
+    );
     const res = await request(port, { path: '/late' });
     expect(res.status).toBe(200);
     expect(res.text).toBe('done');
@@ -105,21 +124,21 @@ describe('error handling', () => {
   });
 
   it('answers 400 to a request whose Host header cannot form a URL (previously hung)', async () => {
-    const { port } = await serve(app => app.get('/', ctx => ctx.text('ok')));
+    const { port } = await serve((app) => app.get('/', (ctx) => ctx.text('ok')));
     const raw = await rawRequest(port, 'GET / HTTP/1.1\r\nHost: [::1\r\nConnection: close\r\n\r\n');
     expect(statusLine(raw)).toBe('HTTP/1.1 400 Bad Request');
     expect((await request(port)).text).toBe('ok');
   });
 
   it('answers 400 to malformed HTTP', async () => {
-    const { port } = await serve(app => app.get('/', ctx => ctx.text('ok')));
+    const { port } = await serve((app) => app.get('/', (ctx) => ctx.text('ok')));
     const raw = await rawRequest(port, 'NOT HTTP AT ALL\r\n\r\n');
     expect(statusLine(raw)).toBe('HTTP/1.1 400 Bad Request');
   });
 
   it('rejects CRLF header injection from handlers with a 500', async () => {
-    const { port } = await serve(app => {
-      app.get('/inject', ctx => {
+    const { port } = await serve((app) => {
+      app.get('/inject', (ctx) => {
         ctx.set('X-User', 'a\r\nSet-Cookie: admin=1');
         ctx.text('unreachable');
       });
@@ -131,27 +150,29 @@ describe('error handling', () => {
   });
 
   it('destroys the connection when a streamed body fails mid-way', async () => {
-    const { port } = await serve(app => app.get('/stream', ctx => {
-      let sent = false;
-      const source = new Readable({
-        read() {
-          if (!sent) {
-            sent = true;
-            this.push('partial');
-          } else {
-            this.destroy(new Error('disk read failed'));
-          }
-        }
-      });
-      return ctx.stream(source);
-    }));
+    const { port } = await serve((app) =>
+      app.get('/stream', (ctx) => {
+        let sent = false;
+        const source = new Readable({
+          read() {
+            if (!sent) {
+              sent = true;
+              this.push('partial');
+            } else {
+              this.destroy(new Error('disk read failed'));
+            }
+          },
+        });
+        return ctx.stream(source);
+      })
+    );
     await expect(request(port, { path: '/stream' })).rejects.toThrow();
     expect((await request(port, { path: '/missing' })).status).toBe(404);
   });
 
   it('does not install process listeners until listen() and removes them on close()', async () => {
     const events = ['uncaughtException', 'unhandledRejection', 'SIGTERM', 'SIGINT'];
-    const counts = () => events.map(e => process.listenerCount(e));
+    const counts = () => events.map((e) => process.listenerCount(e));
     const before = counts();
     for (let i = 0; i < 20; i++) new spark.Spark();
     expect(counts()).toEqual(before);
@@ -168,8 +189,14 @@ describe('error handling', () => {
     const sent = {};
     const ctx = {
       responded: false,
-      status(code) { sent.status = code; return this; },
-      json(body) { sent.body = body; return this; }
+      status(code) {
+        sent.status = code;
+        return this;
+      },
+      json(body) {
+        sent.body = body;
+        return this;
+      },
     };
     const originalError = console.error;
     console.error = () => {};
@@ -182,9 +209,14 @@ describe('error handling', () => {
   });
 
   it('asyncHandler emits the error on the app and rethrows', async () => {
-    const { port, app } = await serve(app => app.get('/wrapped', spark.asyncHandler(async () => {
-      throw spark.errors.conflict('dup');
-    })));
+    const { port, app } = await serve((app) =>
+      app.get(
+        '/wrapped',
+        spark.asyncHandler(async () => {
+          throw spark.errors.conflict('dup');
+        })
+      )
+    );
     const res = await request(port, { path: '/wrapped' });
     expect(res.status).toBe(409);
     expect(app.errors.length).toBe(2);

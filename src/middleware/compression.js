@@ -22,13 +22,14 @@ function compression(options = {}) {
     strategy: options.strategy || zlib.constants.Z_DEFAULT_STRATEGY,
     filter: options.filter || shouldCompress,
     // Encodings this middleware may produce, in order of preference
-    encodings: options.encodings || (options.algorithm ? [options.algorithm] : ['br', 'gzip', 'deflate'])
+    encodings:
+      options.encodings || (options.algorithm ? [options.algorithm] : ['br', 'gzip', 'deflate']),
   };
 
   return async (ctx, next) => {
     const originalSend = ctx.send;
-    
-    ctx.send = function(body) {
+
+    ctx.send = function (body) {
       return compressResponse.call(this, body, opts, originalSend);
     };
 
@@ -41,8 +42,14 @@ async function compressResponse(body, opts, originalSend) {
     return originalSend.call(this, body);
   }
 
-  if (body === null || body === undefined || this.getHeader('content-encoding') ||
-      this.method === 'HEAD' || this.statusCode === 204 || this.statusCode === 304) {
+  if (
+    body === null ||
+    body === undefined ||
+    this.getHeader('content-encoding') ||
+    this.method === 'HEAD' ||
+    this.statusCode === 204 ||
+    this.statusCode === 304
+  ) {
     return originalSend.call(this, body);
   }
 
@@ -56,13 +63,13 @@ async function compressResponse(body, opts, originalSend) {
 
   const acceptEncoding = this.get('accept-encoding') || '';
   const encoding = getPreferredEncoding(acceptEncoding, opts.encodings);
-  
+
   if (!encoding) {
     return originalSend.call(this, body);
   }
 
   const bodyBuffer = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
-  
+
   if (bodyBuffer.length < opts.threshold) {
     return originalSend.call(this, body);
   }
@@ -82,7 +89,7 @@ async function compressResponse(body, opts, originalSend) {
 function shouldCompress(ctx, _body) {
   // The response Content-Type (not the request's) decides compressibility
   const contentType = ctx.getHeader('content-type');
-  
+
   if (!contentType) {
     return false;
   }
@@ -94,10 +101,10 @@ function shouldCompress(ctx, _body) {
     'application/xml',
     'application/rss+xml',
     'application/atom+xml',
-    'image/svg+xml'
+    'image/svg+xml',
   ];
 
-  return compressibleTypes.some(type => contentType.includes(type));
+  return compressibleTypes.some((type) => contentType.includes(type));
 }
 
 function getPreferredEncoding(acceptEncoding, allowed = ['br', 'gzip', 'deflate']) {
@@ -114,15 +121,15 @@ function getPreferredEncoding(acceptEncoding, allowed = ['br', 'gzip', 'deflate'
 
 function parseAcceptEncoding(acceptEncoding) {
   const encodings = {};
-  
+
   if (!acceptEncoding) {
     return encodings;
   }
 
-  acceptEncoding.split(',').forEach(encoding => {
+  acceptEncoding.split(',').forEach((encoding) => {
     const parts = encoding.trim().split(';');
     const name = parts[0].trim();
-    
+
     let q = 1;
     if (parts[1]) {
       const qMatch = parts[1].match(/q=([0-9.]+)/);
@@ -130,7 +137,7 @@ function parseAcceptEncoding(acceptEncoding) {
         q = parseFloat(qMatch[1]);
       }
     }
-    
+
     encodings[name] = { q };
   });
 
@@ -143,15 +150,15 @@ async function compressBuffer(buffer, encoding, opts) {
     chunkSize: opts.chunkSize,
     windowBits: opts.windowBits,
     memLevel: opts.memLevel,
-    strategy: opts.strategy
+    strategy: opts.strategy,
   };
 
   switch (encoding) {
     case 'br':
       return await brotliCompress(buffer, {
         params: {
-          [zlib.constants.BROTLI_PARAM_QUALITY]: opts.level
-        }
+          [zlib.constants.BROTLI_PARAM_QUALITY]: opts.level,
+        },
       });
     case 'gzip':
       return await gzip(buffer, options);

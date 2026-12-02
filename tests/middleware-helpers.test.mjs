@@ -46,7 +46,7 @@ function fakeCtx(overrides = {}) {
     end() {
       return ctx;
     },
-    ...overrides
+    ...overrides,
   };
   return ctx;
 }
@@ -146,7 +146,11 @@ describe('logger variants', () => {
     const out = stream();
     const ctx = fakeCtx({ originalUrl: '/orig', user: { name: 'ann' } });
     ctx.reqHeaders['referer'] = 'https://ref.test';
-    await logger({ stream: out, format: ':method :url :status :remote-user :referrer :user-agent :content-length :missing-token' })(ctx, async () => {});
+    await logger({
+      stream: out,
+      format:
+        ':method :url :status :remote-user :referrer :user-agent :content-length :missing-token',
+    })(ctx, async () => {});
     expect(out.lines[0]).toBe('GET /orig 200 ann https://ref.test - - -\n');
   });
 
@@ -201,7 +205,13 @@ describe('logger variants', () => {
   it('colors status codes and methods in the dev logger', async () => {
     const out = stream();
     const dev = logger.devLogger({ stream: out });
-    for (const [method, statusCode] of [['GET', 200], ['POST', 301], ['PUT', 404], ['DELETE', 500], ['TRACE', 100]]) {
+    for (const [method, statusCode] of [
+      ['GET', 200],
+      ['POST', 301],
+      ['PUT', 404],
+      ['DELETE', 500],
+      ['TRACE', 100],
+    ]) {
       await dev(fakeCtx({ method, statusCode }), async () => {});
     }
     expect(out.lines[0]).toContain('\x1b[32mGET');
@@ -221,7 +231,12 @@ describe('logger variants', () => {
 
     const json = stream();
     await logger.structuredLogger({ stream: json })(fakeCtx(), async () => {});
-    expect(JSON.parse(json.lines[0])).toMatchObject({ method: 'GET', url: '/', status: 200, ip: '127.0.0.1' });
+    expect(JSON.parse(json.lines[0])).toMatchObject({
+      method: 'GET',
+      url: '/',
+      status: 200,
+      ip: '127.0.0.1',
+    });
   });
 });
 
@@ -250,28 +265,31 @@ describe('health check middleware', () => {
     const load = vi.spyOn(os, 'loadavg');
     const cpus = vi.spyOn(os, 'cpus').mockReturnValue([{}, {}]);
     try {
-      const mwFn = healthCheck({ includeDetails: true, checks: { uptime: true, memory: true, cpu: true, disk: true, custom: [] } });
+      const mwFn = healthCheck({
+        includeDetails: true,
+        checks: { uptime: true, memory: true, cpu: true, disk: true, custom: [] },
+      });
       free.mockReturnValue(50);
       load.mockReturnValue([0.2, 0, 0]);
       let ctx = await run(mwFn);
       expect(ctx.statusCode).toBe(200);
       expect(ctx.sent.details.memory.system.percentage).toBe(50);
       expect(ctx.sent.details.cpu.cores).toBe(2);
-      expect(ctx.sent.checks.find(c => c.name === 'disk').status).toBe('healthy');
+      expect(ctx.sent.checks.find((c) => c.name === 'disk').status).toBe('healthy');
       expect(ctx.sent.system.pid).toBe(process.pid);
 
       free.mockReturnValue(20);
       load.mockReturnValue([1.4, 0, 0]);
       ctx = await run(mwFn);
-      expect(ctx.sent.checks.find(c => c.name === 'memory').status).toBe('degraded');
-      expect(ctx.sent.checks.find(c => c.name === 'cpu').status).toBe('degraded');
+      expect(ctx.sent.checks.find((c) => c.name === 'memory').status).toBe('degraded');
+      expect(ctx.sent.checks.find((c) => c.name === 'cpu').status).toBe('degraded');
       expect(ctx.statusCode).toBe(503);
 
       free.mockReturnValue(5);
       load.mockReturnValue([1.8, 0, 0]);
       ctx = await run(mwFn);
-      expect(ctx.sent.checks.find(c => c.name === 'memory').status).toBe('unhealthy');
-      expect(ctx.sent.checks.find(c => c.name === 'cpu').status).toBe('unhealthy');
+      expect(ctx.sent.checks.find((c) => c.name === 'memory').status).toBe('unhealthy');
+      expect(ctx.sent.checks.find((c) => c.name === 'cpu').status).toBe('unhealthy');
     } finally {
       total.mockRestore();
       free.mockRestore();
@@ -281,11 +299,21 @@ describe('health check middleware', () => {
   });
 
   it('omits details and disabled checks', async () => {
-    const ctx = await run(healthCheck({ includeDetails: false, checks: { uptime: false, memory: false, cpu: false, disk: false, custom: [] } }));
+    const ctx = await run(
+      healthCheck({
+        includeDetails: false,
+        checks: { uptime: false, memory: false, cpu: false, disk: false, custom: [] },
+      })
+    );
     expect(ctx.sent.checks).toEqual([]);
     expect(ctx.sent.details).toBeUndefined();
-    const withUptime = await run(healthCheck({ includeDetails: false, checks: { uptime: true, memory: false, cpu: false, disk: false, custom: [] } }));
-    expect(withUptime.sent.checks.map(c => c.name)).toEqual(['uptime']);
+    const withUptime = await run(
+      healthCheck({
+        includeDetails: false,
+        checks: { uptime: true, memory: false, cpu: false, disk: false, custom: [] },
+      })
+    );
+    expect(withUptime.sent.checks.map((c) => c.name)).toEqual(['uptime']);
   });
 
   it('formats long uptimes and reports inaccessible disks', async () => {
@@ -293,10 +321,16 @@ describe('health check middleware', () => {
     const statSpy = vi.spyOn(fs, 'stat').mockImplementation((_p, cb) => cb(new Error('gone')));
     try {
       const fresh = await import('../src/middleware/health.js?fresh=' + Date.now());
-      const mwFn = (fresh.default || fresh)({ includeDetails: true, checks: { uptime: true, memory: false, cpu: false, disk: true, custom: [] } });
+      const mwFn = (fresh.default || fresh)({
+        includeDetails: true,
+        checks: { uptime: true, memory: false, cpu: false, disk: true, custom: [] },
+      });
       const ctx = await run(mwFn);
       expect(ctx.sent.details.uptime.formatted).toBe('1d 1h 1m 1s');
-      expect(ctx.sent.checks.find(c => c.name === 'disk')).toMatchObject({ status: 'unhealthy', error: 'gone' });
+      expect(ctx.sent.checks.find((c) => c.name === 'disk')).toMatchObject({
+        status: 'unhealthy',
+        error: 'gone',
+      });
 
       uptime.mockReturnValue(0.2);
       const zero = await run(mwFn);

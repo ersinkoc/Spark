@@ -16,37 +16,37 @@ class Route {
   }
 
   get(...handlers) {
-    handlers.forEach(handler => this.add('GET', handler));
+    handlers.forEach((handler) => this.add('GET', handler));
     return this;
   }
 
   post(...handlers) {
-    handlers.forEach(handler => this.add('POST', handler));
+    handlers.forEach((handler) => this.add('POST', handler));
     return this;
   }
 
   put(...handlers) {
-    handlers.forEach(handler => this.add('PUT', handler));
+    handlers.forEach((handler) => this.add('PUT', handler));
     return this;
   }
 
   delete(...handlers) {
-    handlers.forEach(handler => this.add('DELETE', handler));
+    handlers.forEach((handler) => this.add('DELETE', handler));
     return this;
   }
 
   patch(...handlers) {
-    handlers.forEach(handler => this.add('PATCH', handler));
+    handlers.forEach((handler) => this.add('PATCH', handler));
     return this;
   }
 
   head(...handlers) {
-    handlers.forEach(handler => this.add('HEAD', handler));
+    handlers.forEach((handler) => this.add('HEAD', handler));
     return this;
   }
 
   options(...handlers) {
-    handlers.forEach(handler => this.add('OPTIONS', handler));
+    handlers.forEach((handler) => this.add('OPTIONS', handler));
     return this;
   }
 
@@ -57,7 +57,7 @@ class Route {
    * @returns {Route}
    */
   all(...handlers) {
-    handlers.forEach(handler => this.add(null, handler));
+    handlers.forEach((handler) => this.add(null, handler));
     return this;
   }
 
@@ -82,7 +82,7 @@ class Route {
     this.stack.push({
       method,
       handler,
-      name: handler.name || '<anonymous>'
+      name: handler.name || '<anonymous>',
     });
     return this;
   }

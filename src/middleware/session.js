@@ -47,19 +47,22 @@ class MemoryStore extends EventEmitter {
     if (this.timers.has(sessionId)) {
       clearTimeout(this.timers.get(sessionId));
     }
-    const timer = setTimeout(() => {
-      this.timers.delete(sessionId);
-      const entry = this.sessions.get(sessionId);
-      if (!entry) {
-        return;
-      }
-      const remaining = entry.expires - Date.now();
-      if (remaining > 0) {
-        this.scheduleExpiry(sessionId, remaining);
-      } else {
-        this.destroy(sessionId);
-      }
-    }, Math.min(ttl, MAX_TIMER_DELAY));
+    const timer = setTimeout(
+      () => {
+        this.timers.delete(sessionId);
+        const entry = this.sessions.get(sessionId);
+        if (!entry) {
+          return;
+        }
+        const remaining = entry.expires - Date.now();
+        if (remaining > 0) {
+          this.scheduleExpiry(sessionId, remaining);
+        } else {
+          this.destroy(sessionId);
+        }
+      },
+      Math.min(ttl, MAX_TIMER_DELAY)
+    );
     if (timer.unref) {
       timer.unref();
     }
@@ -68,12 +71,12 @@ class MemoryStore extends EventEmitter {
 
   async destroy(sessionId) {
     this.sessions.delete(sessionId);
-    
+
     if (this.timers.has(sessionId)) {
       clearTimeout(this.timers.get(sessionId));
       this.timers.delete(sessionId);
     }
-    
+
     this.emit('destroy', sessionId);
   }
 
@@ -117,12 +120,12 @@ function session(options = {}) {
       secure: false,
       maxAge: DEFAULT_MAX_AGE,
       sameSite: 'lax',
-      ...options.cookie
+      ...options.cookie,
     },
     genid: options.genid || generateSessionId,
     rolling: options.rolling || false,
     resave: options.resave || false,
-    saveUninitialized: options.saveUninitialized || false
+    saveUninitialized: options.saveUninitialized || false,
   };
 
   return async (ctx, next) => {
@@ -155,8 +158,8 @@ function session(options = {}) {
       rolling: opts.rolling,
       resave: opts.resave,
       saveUninitialized: opts.saveUninitialized,
-      genid: opts.genid,  // SECURITY: Pass genid for session regeneration
-      ctx: ctx
+      genid: opts.genid, // SECURITY: Pass genid for session regeneration
+      ctx: ctx,
     });
 
     // Store original response methods
@@ -185,14 +188,14 @@ function session(options = {}) {
       }
     };
 
-    ctx.send = async function(data) {
+    ctx.send = async function (data) {
       if (await saveBeforeResponse()) {
         return originalSend.call(ctx, data);
       }
       return ctx;
     };
 
-    ctx.json = async function(data) {
+    ctx.json = async function (data) {
       if (await saveBeforeResponse()) {
         return originalJson.call(ctx, data);
       }
@@ -205,7 +208,7 @@ function session(options = {}) {
 
 function getSessionId(ctx, opts) {
   const cookieValue = ctx.cookies[opts.key];
-  
+
   if (!cookieValue) {
     return null;
   }
@@ -262,15 +265,17 @@ function createSessionProxy(session, options) {
           // Store the save promise to prevent concurrent saves
           savePromise = Promise.resolve(
             options.store.set(options.sessionId, sessionData, options.cookie.maxAge)
-          ).then(() => {
-            const signedId = signCookie(options.sessionId, options.secret);
-            options.ctx.setCookie(options.key, signedId, options.cookie);
-            savePromise = null;
-          }).catch(err => {
-            console.error('Session save error:', err);
-            savePromise = null;
-            throw err; // Re-throw to allow outer handler to catch
-          });
+          )
+            .then(() => {
+              const signedId = signCookie(options.sessionId, options.secret);
+              options.ctx.setCookie(options.key, signedId, options.cookie);
+              savePromise = null;
+            })
+            .catch((err) => {
+              console.error('Session save error:', err);
+              savePromise = null;
+              throw err; // Re-throw to allow outer handler to catch
+            });
 
           // Await the save to ensure it completes
           await savePromise;
@@ -306,35 +311,43 @@ function createSessionProxy(session, options) {
       options.modified = true;
       debouncedSave();
       return true;
-    }
+    },
   });
 
   Object.defineProperty(proxy, 'id', {
-    get() { return options.sessionId; },
-    enumerable: false
+    get() {
+      return options.sessionId;
+    },
+    enumerable: false,
   });
 
   Object.defineProperty(proxy, 'isNew', {
-    get() { return options.isNew; },
-    enumerable: false
+    get() {
+      return options.isNew;
+    },
+    enumerable: false,
   });
 
   Object.defineProperty(proxy, 'cookie', {
-    get() { return options.cookie; },
-    set(value) { options.cookie = { ...options.cookie, ...value }; },
-    enumerable: false
+    get() {
+      return options.cookie;
+    },
+    set(value) {
+      options.cookie = { ...options.cookie, ...value };
+    },
+    enumerable: false,
   });
 
   Object.defineProperty(proxy, 'destroy', {
-    value: async function() {
+    value: async function () {
       await options.store.destroy(options.sessionId);
       options.destroyed = true;
     },
-    enumerable: false
+    enumerable: false,
   });
 
   Object.defineProperty(proxy, 'regenerate', {
-    value: async function() {
+    value: async function () {
       await options.store.destroy(options.sessionId);
       options.sessionId = options.genid();
       options.isNew = true;
@@ -344,42 +357,48 @@ function createSessionProxy(session, options) {
         delete session[key];
       }
     },
-    enumerable: false
+    enumerable: false,
   });
 
   Object.defineProperty(proxy, 'modified', {
-    get() { return options.modified; },
-    set(value) { options.modified = value; },
-    enumerable: false
+    get() {
+      return options.modified;
+    },
+    set(value) {
+      options.modified = value;
+    },
+    enumerable: false,
   });
 
   Object.defineProperty(proxy, 'destroyed', {
-    get() { return options.destroyed; },
-    enumerable: false
+    get() {
+      return options.destroyed;
+    },
+    enumerable: false,
   });
 
   Object.defineProperty(proxy, 'reload', {
-    value: async function() {
+    value: async function () {
       const data = await options.store.get(options.sessionId);
       if (data) {
         Object.assign(session, data);
       }
     },
-    enumerable: false
+    enumerable: false,
   });
 
   Object.defineProperty(proxy, 'save', {
-    value: async function() {
+    value: async function () {
       await options.store.set(options.sessionId, session, options.cookie.maxAge);
     },
-    enumerable: false
+    enumerable: false,
   });
 
   Object.defineProperty(proxy, 'touch', {
-    value: async function() {
+    value: async function () {
       await options.store.touch(options.sessionId, session, options.cookie.maxAge);
     },
-    enumerable: false
+    enumerable: false,
   });
 
   return proxy;
@@ -387,7 +406,7 @@ function createSessionProxy(session, options) {
 
 async function saveSession(ctx, opts) {
   const session = ctx.session;
-  
+
   if (!session) {
     return;
   }
@@ -401,9 +420,10 @@ async function saveSession(ctx, opts) {
     return;
   }
 
-  const shouldSave = session.modified || 
-                     (opts.resave && !session.isNew) ||
-                     (opts.saveUninitialized && session.isNew);
+  const shouldSave =
+    session.modified ||
+    (opts.resave && !session.isNew) ||
+    (opts.saveUninitialized && session.isNew);
 
   if (shouldSave) {
     const sessionData = {};
@@ -414,12 +434,12 @@ async function saveSession(ctx, opts) {
     }
 
     await opts.store.set(session.id, sessionData, opts.cookie.maxAge);
-    
+
     const signedId = signCookie(session.id, opts.secret);
     ctx.setCookie(opts.key, signedId, opts.cookie);
   } else if (opts.rolling) {
     await opts.store.touch(session.id, session, opts.cookie.maxAge);
-    
+
     const signedId = signCookie(session.id, opts.secret);
     ctx.setCookie(opts.key, signedId, opts.cookie);
   }
@@ -437,7 +457,7 @@ function signCookie(value, secret) {
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=/g, '');
-  
+
   return `${value}.${signature}`;
 }
 
@@ -500,7 +520,7 @@ class FileStore extends EventEmitter {
     this.ttl = options.ttl || DEFAULT_MAX_AGE;
     this.fs = require('fs');
     this.pathModule = require('path');
-    
+
     this.ensureDirectory();
   }
 
@@ -515,34 +535,34 @@ class FileStore extends EventEmitter {
     if (!sessionId || typeof sessionId !== 'string') {
       throw new Error('Invalid session ID');
     }
-    
+
     // Remove any path separators and special characters
     const sanitizedId = sessionId.replace(/[/\\:*?"<>|]/g, '');
-    
+
     if (!sanitizedId || sanitizedId !== sessionId) {
       throw new Error('Invalid session ID format');
     }
-    
+
     return this.pathModule.join(this.sessionPath, `${sanitizedId}.json`);
   }
 
   async get(sessionId) {
     const filePath = this.getFilePath(sessionId);
-    
+
     try {
       const data = await new Promise((resolve, reject) => {
-      this.fs.readFile(filePath, 'utf8', (err, data) => {
-        if (err) reject(err);
-        else resolve(data);
+        this.fs.readFile(filePath, 'utf8', (err, data) => {
+          if (err) reject(err);
+          else resolve(data);
+        });
       });
-    });
       const session = JSON.parse(data);
-      
+
       if (session.expires && Date.now() > session.expires) {
         await this.destroy(sessionId);
         return null;
       }
-      
+
       return session.data;
     } catch (error) {
       return null;
@@ -553,9 +573,9 @@ class FileStore extends EventEmitter {
     const filePath = this.getFilePath(sessionId);
     const data = {
       data: session,
-      expires: Date.now() + maxAge
+      expires: Date.now() + maxAge,
     };
-    
+
     await new Promise((resolve, reject) => {
       this.fs.writeFile(filePath, JSON.stringify(data), 'utf8', (err) => {
         if (err) reject(err);
@@ -566,7 +586,7 @@ class FileStore extends EventEmitter {
 
   async destroy(sessionId) {
     const filePath = this.getFilePath(sessionId);
-    
+
     try {
       await new Promise((resolve, reject) => {
         this.fs.unlink(filePath, (err) => {
@@ -592,7 +612,7 @@ class FileStore extends EventEmitter {
         else resolve(files);
       });
     });
-    
+
     for (const file of files) {
       if (file.endsWith('.json')) {
         const sessionId = file.replace('.json', '');
@@ -602,7 +622,7 @@ class FileStore extends EventEmitter {
         }
       }
     }
-    
+
     return sessions;
   }
 
@@ -613,7 +633,7 @@ class FileStore extends EventEmitter {
         else resolve(files);
       });
     });
-    return files.filter(file => file.endsWith('.json')).length;
+    return files.filter((file) => file.endsWith('.json')).length;
   }
 
   async clear() {
@@ -623,7 +643,7 @@ class FileStore extends EventEmitter {
         else resolve(files);
       });
     });
-    
+
     for (const file of files) {
       if (file.endsWith('.json')) {
         await new Promise((resolve, reject) => {
@@ -640,8 +660,8 @@ class FileStore extends EventEmitter {
 function throwMissingSecretError() {
   throw new Error(
     'Session secret is required for security. ' +
-    'Please provide a secret in the session options: ' +
-    'session({ secret: "your-secret-here" })'
+      'Please provide a secret in the session options: ' +
+      'session({ secret: "your-secret-here" })'
   );
 }
 

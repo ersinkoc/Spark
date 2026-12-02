@@ -19,11 +19,11 @@ function healthCheck(options = {}) {
       memory: true,
       cpu: true,
       disk: false,
-      custom: []
+      custom: [],
     },
     timeout: 5000,
     includeDetails: process.env.NODE_ENV !== 'production',
-    ...options
+    ...options,
   };
 
   return async (ctx, next) => {
@@ -38,22 +38,23 @@ function healthCheck(options = {}) {
 
     try {
       const healthData = await performHealthChecks(opts);
-      
-      const status = healthData.checks.every(check => check.status === 'healthy') ? 'healthy' : 'unhealthy';
+
+      const status = healthData.checks.every((check) => check.status === 'healthy')
+        ? 'healthy'
+        : 'unhealthy';
       const statusCode = status === 'healthy' ? 200 : 503;
-      
+
       ctx.status(statusCode).json({
         status,
         timestamp: new Date().toISOString(),
-        ...healthData
+        ...healthData,
       });
-
     } catch (error) {
       ctx.status(503).json({
         status: 'unhealthy',
         timestamp: new Date().toISOString(),
         error: error.message,
-        checks: []
+        checks: [],
       });
     }
   };
@@ -62,20 +63,20 @@ function healthCheck(options = {}) {
 async function performHealthChecks(opts) {
   const checks = [];
   const details = {};
-  
+
   // Uptime check
   if (opts.checks.uptime) {
     const uptime = process.uptime();
     checks.push({
       name: 'uptime',
       status: 'healthy',
-      value: `${Math.floor(uptime)}s`
+      value: `${Math.floor(uptime)}s`,
     });
-    
+
     if (opts.includeDetails) {
       details.uptime = {
         seconds: uptime,
-        formatted: formatUptime(uptime)
+        formatted: formatUptime(uptime),
       };
     }
   }
@@ -87,15 +88,16 @@ async function performHealthChecks(opts) {
     const freeMem = os.freemem();
     const usedMem = totalMem - freeMem;
     const memPercentage = (usedMem / totalMem) * 100;
-    
-    const memStatus = memPercentage > 90 ? 'unhealthy' : memPercentage > 75 ? 'degraded' : 'healthy';
-    
+
+    const memStatus =
+      memPercentage > 90 ? 'unhealthy' : memPercentage > 75 ? 'degraded' : 'healthy';
+
     checks.push({
       name: 'memory',
       status: memStatus,
-      value: `${memPercentage.toFixed(1)}%`
+      value: `${memPercentage.toFixed(1)}%`,
     });
-    
+
     if (opts.includeDetails) {
       details.memory = {
         usage: memUsage,
@@ -103,8 +105,8 @@ async function performHealthChecks(opts) {
           total: totalMem,
           free: freeMem,
           used: usedMem,
-          percentage: memPercentage
-        }
+          percentage: memPercentage,
+        },
       };
     }
   }
@@ -114,20 +116,20 @@ async function performHealthChecks(opts) {
     const loadAvg = os.loadavg();
     const cpuCount = os.cpus().length;
     const avgLoad = loadAvg[0] / cpuCount;
-    
+
     const cpuStatus = avgLoad > 0.8 ? 'unhealthy' : avgLoad > 0.6 ? 'degraded' : 'healthy';
-    
+
     checks.push({
       name: 'cpu',
       status: cpuStatus,
-      value: `${(avgLoad * 100).toFixed(1)}%`
+      value: `${(avgLoad * 100).toFixed(1)}%`,
     });
-    
+
     if (opts.includeDetails) {
       details.cpu = {
         loadAverage: loadAvg,
         cores: cpuCount,
-        usage: avgLoad
+        usage: avgLoad,
       };
     }
   }
@@ -139,14 +141,14 @@ async function performHealthChecks(opts) {
       checks.push({
         name: 'disk',
         status: 'healthy',
-        value: 'accessible'
+        value: 'accessible',
       });
     } catch (error) {
       checks.push({
         name: 'disk',
         status: 'unhealthy',
         value: 'inaccessible',
-        error: error.message
+        error: error.message,
       });
     }
   }
@@ -159,34 +161,34 @@ async function performHealthChecks(opts) {
         Promise.resolve().then(() => customCheck.check()),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(new Error('Health check timeout')), opts.timeout);
-        })
+        }),
       ]).finally(() => clearTimeout(timer));
-      
+
       checks.push({
         ...(result && typeof result === 'object' ? result : {}),
         name: customCheck.name,
         status: (result && result.status) || 'healthy',
-        value: (result && result.value) || 'ok'
+        value: (result && result.value) || 'ok',
       });
     } catch (error) {
       checks.push({
         name: customCheck.name,
         status: 'unhealthy',
         value: 'failed',
-        error: error.message
+        error: error.message,
       });
     }
   }
 
   const result = { checks };
-  
+
   if (opts.includeDetails) {
     result.details = details;
     result.system = {
       platform: os.platform(),
       arch: os.arch(),
       nodeVersion: process.version,
-      pid: process.pid
+      pid: process.pid,
     };
   }
 
@@ -198,13 +200,13 @@ function formatUptime(seconds) {
   const hours = Math.floor((seconds % 86400) / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   const secs = Math.floor(seconds % 60);
-  
+
   const parts = [];
   if (days > 0) parts.push(`${days}d`);
   if (hours > 0) parts.push(`${hours}h`);
   if (minutes > 0) parts.push(`${minutes}m`);
   if (secs > 0) parts.push(`${secs}s`);
-  
+
   return parts.join(' ') || '0s';
 }
 

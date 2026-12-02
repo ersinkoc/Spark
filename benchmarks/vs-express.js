@@ -15,13 +15,13 @@ class ExpressBenchmark {
 
     // Run Spark benchmarks
     await this.benchmarkSpark();
-    
+
     // Note about Express
     console.log('\nTo benchmark Express:');
     console.log('1. npm install express');
     console.log('2. Run equivalent Express server');
     console.log('3. Use tools like autocannon or wrk for comparison\n');
-    
+
     console.log('Example autocannon command:');
     console.log('autocannon -c 100 -d 30 http://localhost:3000\n');
   }
@@ -67,7 +67,7 @@ class ExpressBenchmark {
       ctx.body = {
         message: 'Hello World',
         timestamp: Date.now(),
-        data: { id: 1, name: 'Test' }
+        data: { id: 1, name: 'Test' },
       };
     });
 
@@ -130,7 +130,7 @@ class ExpressBenchmark {
     // Create test file
     const testDir = path.join(__dirname, 'test-static');
     const testFile = path.join(testDir, 'test.txt');
-    
+
     fs.mkdirSync(testDir, { recursive: true });
     fs.writeFileSync(testFile, 'x'.repeat(1024)); // 1KB file
 
@@ -150,7 +150,7 @@ class ExpressBenchmark {
         const server = app.server;
         const port = server.address().port;
         const http = require('http');
-        
+
         // Warmup
         for (let i = 0; i < 100; i++) {
           await this.makeRequest(port, path);
@@ -165,7 +165,7 @@ class ExpressBenchmark {
 
         while (Date.now() - start < duration) {
           const reqStart = process.hrtime.bigint();
-          
+
           try {
             await this.makeRequest(port, path);
             const reqEnd = process.hrtime.bigint();
@@ -178,7 +178,7 @@ class ExpressBenchmark {
         }
 
         const actualDuration = Date.now() - start;
-        
+
         // Calculate stats
         latencies.sort((a, b) => a - b);
         const results = {
@@ -193,8 +193,8 @@ class ExpressBenchmark {
             p50: latencies[Math.floor(latencies.length * 0.5)] || 0,
             p90: latencies[Math.floor(latencies.length * 0.9)] || 0,
             p95: latencies[Math.floor(latencies.length * 0.95)] || 0,
-            p99: latencies[Math.floor(latencies.length * 0.99)] || 0
-          }
+            p99: latencies[Math.floor(latencies.length * 0.99)] || 0,
+          },
         };
 
         server.close();
@@ -238,7 +238,7 @@ class ExpressBenchmark {
     console.log('\n' + '='.repeat(60));
     console.log('Express.js Equivalent Code:');
     console.log('='.repeat(60));
-    
+
     console.log(`
 // Hello World
 const express = require('express');
@@ -277,7 +277,7 @@ for (let i = 0; i < 10; i++) {
 // Static Files
 app.use(express.static('public'));
 `);
-    
+
     console.log('\n' + '='.repeat(60));
   }
 }
@@ -285,18 +285,21 @@ app.use(express.static('public'));
 // Run benchmark
 if (require.main === module) {
   const benchmark = new ExpressBenchmark();
-  benchmark.run().then(() => {
-    benchmark.printExpressExample();
-    
-    console.log('\n📊 Benchmark Complete!');
-    console.log('\nTo compare with Express:');
-    console.log('1. Run the Express equivalent with the same benchmarking tool');
-    console.log('2. Compare the requests/sec and latency metrics');
-    console.log('3. Spark should show better performance due to zero dependencies\n');
-  }).catch(error => {
-    console.error('Benchmark failed:', error);
-    process.exit(1);
-  });
+  benchmark
+    .run()
+    .then(() => {
+      benchmark.printExpressExample();
+
+      console.log('\n📊 Benchmark Complete!');
+      console.log('\nTo compare with Express:');
+      console.log('1. Run the Express equivalent with the same benchmarking tool');
+      console.log('2. Compare the requests/sec and latency metrics');
+      console.log('3. Spark should show better performance due to zero dependencies\n');
+    })
+    .catch((error) => {
+      console.error('Benchmark failed:', error);
+      process.exit(1);
+    });
 }
 
 module.exports = ExpressBenchmark;

@@ -14,7 +14,7 @@ import spark, {
   serveStatic,
   createError,
   errors,
-  version
+  version,
 } from '@oxog/spark';
 
 declare const console: { log(...args: unknown[]): void };
@@ -51,11 +51,13 @@ app.get('/protected', auth, (ctx) => {
 
 // E-commerce API with Sessions
 const api = new Router();
-app.use(session({
-  secret: 'your-secret-key',
-  saveUninitialized: true,
-  cookie: { maxAge: 24 * 60 * 60 * 1000, httpOnly: true, secure: false }
-}));
+app.use(
+  session({
+    secret: 'your-secret-key',
+    saveUninitialized: true,
+    cookie: { maxAge: 24 * 60 * 60 * 1000, httpOnly: true, secure: false },
+  })
+);
 api.post('/auth/login', (ctx) => {
   const { email } = ctx.body as { email: string };
   if (email && ctx.session) {
@@ -65,7 +67,9 @@ api.post('/auth/login', (ctx) => {
     ctx.status(401).json({ error: 'Invalid credentials' });
   }
 });
-api.get('/orders', auth, (ctx) => ctx.json({ orders: [] })).post('/orders', (ctx) => ctx.status(201).end());
+api
+  .get('/orders', auth, (ctx) => ctx.json({ orders: [] }))
+  .post('/orders', (ctx) => ctx.status(201).end());
 app.use('/api', api.routes());
 app.use('/v2', api);
 
@@ -100,7 +104,9 @@ void handler;
 void notFound;
 void port;
 
-const settingsApp = new Spark({ settings: { trustProxy: true, allowedRedirectDomains: ['example.com'] } });
+const settingsApp = new Spark({
+  settings: { trustProxy: true, allowedRedirectDomains: ['example.com'] },
+});
 void settingsApp.close().then(() => undefined);
 const v: string = version;
 void v;

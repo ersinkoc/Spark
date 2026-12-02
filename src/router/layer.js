@@ -35,10 +35,10 @@ function pathToRegExp(path, options = {}) {
   }
 
   if (Array.isArray(path)) {
-    const compiled = path.map(p => pathToRegExp(p, options));
+    const compiled = path.map((p) => pathToRegExp(p, options));
     return {
-      regexp: new RegExp(`(?:${compiled.map(r => r.regexp.source).join('|')})`, flags),
-      keys: compiled.reduce((keys, r) => keys.concat(r.keys), [])
+      regexp: new RegExp(`(?:${compiled.map((r) => r.regexp.source).join('|')})`, flags),
+      keys: compiled.reduce((keys, r) => keys.concat(r.keys), []),
     };
   }
 
@@ -84,7 +84,7 @@ function pathToRegExp(path, options = {}) {
 
   return {
     regexp: new RegExp(`^${pattern}`, flags),
-    keys
+    keys,
   };
 }
 

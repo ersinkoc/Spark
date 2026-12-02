@@ -15,34 +15,34 @@ const { pathToRegExp, matchPath } = Layer;
 
 /**
  * Router class for managing HTTP routes and middleware
- * 
+ *
  * The Router class provides route registration, path matching, and middleware execution.
  * It supports dynamic route parameters, nested routers, route grouping, and various
  * HTTP methods. Routes are matched using optimized regular expressions with caching.
- * 
+ *
  * @class Router
  * @since 1.0.0
- * 
+ *
  * @example
  * // Basic usage
  * const router = new Router();
- * 
+ *
  * router.get('/users', (ctx) => {
  *   ctx.json({ users: [] });
  * });
- * 
+ *
  * router.post('/users', (ctx) => {
  *   const user = ctx.body;
  *   ctx.status(201).json({ id: 123, ...user });
  * });
- * 
+ *
  * @example
  * // With parameters and middleware
  * router.get('/users/:id', authenticate, (ctx) => {
  *   const userId = ctx.params.id;
  *   ctx.json({ id: userId, name: 'User' });
  * });
- * 
+ *
  * @example
  * // Route grouping
  * router.group('/api/v1', (api) => {
@@ -53,21 +53,21 @@ const { pathToRegExp, matchPath } = Layer;
 class Router {
   /**
    * Create a new Router instance
-   * 
+   *
    * @param {Object} [options={}] - Router configuration options
    * @param {boolean} [options.caseSensitive=false] - Enable case-sensitive routing
    * @param {boolean} [options.strict=false] - Enable strict routing (trailing slash matters)
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * // Default router
    * const router = new Router();
-   * 
+   *
    * @example
    * // Case-sensitive router
    * const router = new Router({ caseSensitive: true });
-   * 
+   *
    * @example
    * // Strict routing (trailing slash matters)
    * const router = new Router({ strict: true });
@@ -80,8 +80,10 @@ class Router {
      */
     const config = {
       ...options,
-      caseSensitive: Boolean(options.caseSensitive !== undefined ? options.caseSensitive : options.sensitive),
-      strict: Boolean(options.strict)
+      caseSensitive: Boolean(
+        options.caseSensitive !== undefined ? options.caseSensitive : options.sensitive
+      ),
+      strict: Boolean(options.strict),
     };
     // Also callable as router.options(path, ...handlers): a plain property
     // would hide the options() route method.
@@ -89,21 +91,21 @@ class Router {
       (path, ...handlers) => Router.prototype.options.call(this, path, ...handlers),
       config
     );
-    
+
     /**
      * Array of route layers (middleware and routes)
      * @type {Array}
      * @private
      */
     this.stack = [];
-    
+
     /**
      * Parameter handlers for route parameters
      * @type {Object}
      * @private
      */
     this.params = {};
-    
+
     /**
      * Cache for compiled regular expressions
      * @type {SafeRegexCache}
@@ -114,27 +116,27 @@ class Router {
 
   /**
    * Add middleware to the router
-   * 
+   *
    * Middleware functions are executed for routes that match the specified path.
    * If no path is provided, middleware applies to all routes.
-   * 
+   *
    * @param {string|Function} pathOrMiddleware - Path pattern or middleware function
    * @param {...Function} middlewares - Additional middleware functions
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * // Global middleware
    * router.use((ctx, next) => {
    *   // Console.log removed for production
    *   return next();
    * });
-   * 
+   *
    * @example
    * // Path-specific middleware
    * router.use('/api', authenticateMiddleware);
-   * 
+   *
    * @example
    * // Multiple middleware
    * router.use('/admin', authenticate, authorize, logAccess);
@@ -152,18 +154,24 @@ class Router {
 
     for (const handler of handlers) {
       // Accept mounted routers as well as middleware functions
-      const fn = handler && typeof handler === 'object' && typeof handler.handle === 'function'
-        ? (ctx, next) => handler.handle(ctx, next)
-        : handler;
+      const fn =
+        handler && typeof handler === 'object' && typeof handler.handle === 'function'
+          ? (ctx, next) => handler.handle(ctx, next)
+          : handler;
       if (typeof fn !== 'function') {
         throw new TypeError('router.use() requires middleware functions or routers');
       }
 
-      const layer = new Layer(path, {
-        sensitive: this.options.caseSensitive,
-        strict: this.options.strict,
-        end: false
-      }, fn, this);
+      const layer = new Layer(
+        path,
+        {
+          sensitive: this.options.caseSensitive,
+          strict: this.options.strict,
+          end: false,
+        },
+        fn,
+        this
+      );
 
       this.stack.push(layer);
     }
@@ -173,18 +181,18 @@ class Router {
 
   /**
    * Register a GET route
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * router.get('/', (ctx) => {
    *   ctx.json({ message: 'Hello World!' });
    * });
-   * 
+   *
    * @example
    * // With parameters
    * router.get('/users/:id', (ctx) => {
@@ -199,13 +207,13 @@ class Router {
 
   /**
    * Register a POST route
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * router.post('/users', (ctx) => {
    *   const user = ctx.body;
@@ -219,13 +227,13 @@ class Router {
 
   /**
    * Register a PUT route
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * router.put('/users/:id', (ctx) => {
    *   const id = ctx.params.id;
@@ -240,13 +248,13 @@ class Router {
 
   /**
    * Register a DELETE route
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * router.delete('/users/:id', (ctx) => {
    *   const id = ctx.params.id;
@@ -261,13 +269,13 @@ class Router {
 
   /**
    * Register a PATCH route
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * router.patch('/users/:id', (ctx) => {
    *   const id = ctx.params.id;
@@ -282,13 +290,13 @@ class Router {
 
   /**
    * Register a HEAD route
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * router.head('/users/:id', (ctx) => {
    *   // Check if user exists
@@ -302,13 +310,13 @@ class Router {
 
   /**
    * Register an OPTIONS route
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * router.options('/api/*', (ctx) => {
    *   ctx.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
@@ -322,13 +330,13 @@ class Router {
 
   /**
    * Register a route for all HTTP methods
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - Route handler functions
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * router.all('/api/*', (ctx, next) => {
    *   ctx.set('X-API-Version', '1.0');
@@ -342,53 +350,58 @@ class Router {
 
   /**
    * Create a new route for the specified path and method
-   * 
+   *
    * This is an internal method used by the HTTP method functions (get, post, etc.).
    * It creates a new Route instance and wraps it in a Layer for the router stack.
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {string|null} method - HTTP method or null for all methods
    * @param {...Function} handlers - Route handler functions
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @private
    * @since 1.0.0
    */
   route(path, method, ...handlers) {
     const route = new Route(path);
-    
+
     if (method) {
       route[method.toLowerCase()](...handlers);
     } else {
       route.all(...handlers);
     }
 
-    const layer = new Layer(path, {
-      sensitive: this.options.caseSensitive,
-      strict: this.options.strict,
-      end: true
-    }, (ctx, next) => {
-      return route.dispatch(ctx, next);
-    }, this);
+    const layer = new Layer(
+      path,
+      {
+        sensitive: this.options.caseSensitive,
+        strict: this.options.strict,
+        end: true,
+      },
+      (ctx, next) => {
+        return route.dispatch(ctx, next);
+      },
+      this
+    );
 
     layer.route = route;
     this.stack.push(layer);
-    
+
     return route;
   }
 
   /**
    * Register a parameter handler
-   * 
+   *
    * Parameter handlers are called when a route parameter is matched.
    * They can be used for validation, transformation, or loading related data.
-   * 
+   *
    * @param {string} name - Parameter name
    * @param {Function} handler - Handler function (ctx, next, value, name) => {}
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * // Load user for :userId parameter
    * router.param('userId', async (ctx, next, id) => {
@@ -399,7 +412,7 @@ class Router {
    *   }
    *   return next();
    * });
-   * 
+   *
    * router.get('/users/:userId', (ctx) => {
    *   ctx.json(ctx.user); // User already loaded by param handler
    * });
@@ -411,14 +424,14 @@ class Router {
 
   /**
    * Handle an incoming request through the router
-   * 
+   *
    * Processes the request through all layers (middleware and routes) in the router stack.
    * Matches paths, extracts parameters, and executes appropriate handlers.
-   * 
+   *
    * @param {Context} ctx - The request context
    * @param {Function} next - The next function to call if no routes match
    * @returns {Promise<void>}
-   * 
+   *
    * @since 1.0.0
    */
   async handle(ctx, done) {
@@ -455,7 +468,7 @@ class Router {
         ctx.params = { ...ctx.params, ...match.params };
 
         try {
-          if (await this.processParams(ctx, layer, match.params) === false) {
+          if ((await this.processParams(ctx, layer, match.params)) === false) {
             return undefined;
           }
 
@@ -481,15 +494,15 @@ class Router {
 
   /**
    * Process route parameters through registered parameter handlers
-   * 
+   *
    * Calls any registered parameter handlers for the matched route parameters.
    * Parameter handlers can validate, transform, or load data based on parameter values.
-   * 
+   *
    * @param {Context} ctx - The request context
    * @param {Layer} layer - The matched layer
    * @param {Object} params - The extracted route parameters
    * @returns {Promise<void>}
-   * 
+   *
    * @private
    * @since 1.0.0
    */
@@ -501,9 +514,14 @@ class Router {
     for (const [key, value] of Object.entries(params)) {
       if (this.params[key]) {
         let continued = false;
-        await this.params[key](ctx, () => {
-          continued = true;
-        }, value, key);
+        await this.params[key](
+          ctx,
+          () => {
+            continued = true;
+          },
+          value,
+          key
+        );
         // A param handler that responded without calling next() ends the request
         if (!continued && ctx.responded) {
           return false;
@@ -515,24 +533,24 @@ class Router {
 
   /**
    * Convert a path string to a regular expression
-   * 
+   *
    * Converts route path patterns to regular expressions for matching URLs.
    * Supports parameter patterns (:param) and wildcard patterns (*wild).
-   * 
+   *
    * @param {string|RegExp|Array} path - Path pattern(s) to convert
    * @param {Object} [options={}] - Conversion options
    * @param {boolean} [options.sensitive=false] - Case-sensitive matching
    * @param {boolean} [options.strict=false] - Strict mode (trailing slash matters)
    * @param {boolean} [options.end=true] - Match to end of string
    * @returns {Object} Object with regexp and keys properties
-   * 
+   *
    * @static
    * @since 1.0.0
-   * 
+   *
    * @example
    * // Simple path
    * Router.pathToRegExp('/users'); // { regexp: /^\/users\/?$/, keys: [] }
-   * 
+   *
    * @example
    * // With parameters
    * Router.pathToRegExp('/users/:id'); // { regexp: /^\/users\/([^/]+)\/?$/, keys: [{ name: 'id', optional: false }] }
@@ -556,16 +574,16 @@ class Router {
 
   /**
    * Create a route group with a common prefix
-   * 
+   *
    * Groups routes under a common path prefix. The callback function receives
    * a new router instance to define routes within the group.
-   * 
+   *
    * @param {string} prefix - Common path prefix for the group
    * @param {Function} callback - Function that receives the group router
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * router.group('/api', (api) => {
    *   api.get('/users', getUsersHandler);
@@ -583,21 +601,21 @@ class Router {
 
   /**
    * Create a versioned API group
-   * 
+   *
    * Convenience method for creating API version groups with /v{version} prefix.
-   * 
+   *
    * @param {string|number} version - API version number
    * @param {Function} callback - Function that receives the version router
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * router.version('1', (v1) => {
    *   v1.get('/users', getUsersV1);
    *   v1.post('/users', createUserV1);
    * });
-   * 
+   *
    * router.version('2', (v2) => {
    *   v2.get('/users', getUsersV2);
    *   v2.post('/users', createUserV2);
@@ -611,20 +629,20 @@ class Router {
 
   /**
    * Mount another router at the specified path
-   * 
+   *
    * Mounts a sub-router at the given path, allowing for modular route organization.
-   * 
+   *
    * @param {string} path - Path prefix where the router should be mounted
    * @param {Router} router - Router instance to mount
    * @returns {Router} The router instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * const userRouter = new Router();
    * userRouter.get('/', getUsersHandler);
    * userRouter.get('/:id', getUserHandler);
-   * 
+   *
    * const apiRouter = new Router();
    * apiRouter.mount('/users', userRouter);
    * // Creates routes: GET /users/, GET /users/:id
@@ -634,13 +652,12 @@ class Router {
     return this;
   }
 
-  
   /**
    * Returns router middleware function
-   * 
+   *
    * @returns {Function} Middleware function for this router
    * @since 1.0.0
-   * 
+   *
    * @example
    * // Mount router on app
    * const router = new Router();
@@ -654,7 +671,7 @@ class Router {
       return router.handle(ctx, next);
     };
   }
-  
+
   /**
    * Alias for routes() method
    * @returns {Function} Middleware function
@@ -691,16 +708,15 @@ class Router {
       return undefined;
     };
   }
-
 }
 
 /**
  * Get regular expression flags based on options
- * 
+ *
  * @param {Object} options - Router options
  * @param {boolean} options.sensitive - Case sensitivity flag
  * @returns {string} Regular expression flags
- * 
+ *
  * @private
  * @since 1.0.0
  */

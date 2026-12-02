@@ -30,10 +30,7 @@ function withTimeout(promise, timeout = FILE_OPERATION_TIMEOUT) {
     timeoutId = setTimeout(() => reject(new Error('File operation timeout')), timeout);
   });
 
-  return Promise.race([
-    promise.finally(() => clearTimeout(timeoutId)),
-    timeoutPromise
-  ]);
+  return Promise.race([promise.finally(() => clearTimeout(timeoutId)), timeoutPromise]);
 }
 
 const DEFAULT_MAX_AGE = 0;
@@ -70,13 +67,13 @@ function staticFiles(root, options = {}) {
     root: path.resolve(root),
     maxAge: options.maxAge || DEFAULT_MAX_AGE,
     index: options.index === false ? [] : [].concat(options.index || DEFAULT_INDEX),
-    dotfiles: options.hidden ? 'allow' : (options.dotfiles || 'ignore'),
+    dotfiles: options.hidden ? 'allow' : options.dotfiles || 'ignore',
     etag: options.etag !== false,
     lastModified: options.lastModified !== false,
     extensions: options.extensions || [],
     fallthrough: options.fallthrough !== false,
     redirect: options.redirect !== false,
-    setHeaders: options.setHeaders
+    setHeaders: options.setHeaders,
   };
 
   const rootWithSep = opts.root.endsWith(path.sep) ? opts.root : opts.root + path.sep;
@@ -169,8 +166,7 @@ function staticFiles(root, options = {}) {
  * @private
  */
 function isTraversal(pathname) {
-  return pathname.includes('\0') ||
-    pathname.split(/[/\\]/).some(segment => segment === '..');
+  return pathname.includes('\0') || pathname.split(/[/\\]/).some((segment) => segment === '..');
 }
 
 /**
@@ -181,7 +177,9 @@ function isTraversal(pathname) {
  * @private
  */
 function hasDotSegment(relativePath) {
-  return relativePath.split(/[/\\]/).some(segment => segment.length > 1 && segment.startsWith('.'));
+  return relativePath
+    .split(/[/\\]/)
+    .some((segment) => segment.length > 1 && segment.startsWith('.'));
 }
 
 async function handleDirectory(ctx, dirPath, opts, notFound) {
@@ -229,7 +227,7 @@ async function tryExtensions(ctx, filePath, opts, notFound) {
 function isNotModified(ctx, etag, stats, opts) {
   const ifNoneMatch = ctx.get('if-none-match');
   if (ifNoneMatch && opts.etag) {
-    const tags = ifNoneMatch.split(',').map(tag => tag.trim().replace(/^W\//, ''));
+    const tags = ifNoneMatch.split(',').map((tag) => tag.trim().replace(/^W\//, ''));
     return tags.includes('*') || tags.includes(etag);
   }
 
@@ -380,7 +378,7 @@ function getContentType(filePath) {
     '.woff2': 'font/woff2',
     '.ttf': 'font/ttf',
     '.otf': 'font/otf',
-    '.wasm': 'application/wasm'
+    '.wasm': 'application/wasm',
   };
 
   return mimeTypes[ext] || 'application/octet-stream';

@@ -23,7 +23,9 @@ function safeJSONParse(text, options = {}) {
   }
 
   if (text.length > maxSize) {
-    throw new Error(`JSON payload too large: ${text.length} bytes exceeds maximum ${maxSize} bytes`);
+    throw new Error(
+      `JSON payload too large: ${text.length} bytes exceeds maximum ${maxSize} bytes`
+    );
   }
 
   // SECURITY: Validate depth to prevent stack overflow from deeply nested objects
@@ -91,7 +93,9 @@ function safeJSONStringify(value, options = {}) {
     const result = JSON.stringify(value);
 
     if (result.length > maxSize) {
-      throw new Error(`JSON output too large: ${result.length} bytes exceeds maximum ${maxSize} bytes`);
+      throw new Error(
+        `JSON output too large: ${result.length} bytes exceeds maximum ${maxSize} bytes`
+      );
     }
 
     return result;
@@ -106,5 +110,5 @@ function safeJSONStringify(value, options = {}) {
 
 module.exports = {
   safeJSONParse,
-  safeJSONStringify
+  safeJSONStringify,
 };

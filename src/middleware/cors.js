@@ -35,22 +35,25 @@ function cors(options = {}) {
     credentials: options.credentials || false,
     maxAge: options.maxAge || 86400,
     preflightContinue: options.preflightContinue || false,
-    optionsSuccessStatus: options.optionsSuccessStatus || 204
+    optionsSuccessStatus: options.optionsSuccessStatus || 204,
   };
 
   if (opts.credentials && (opts.origin === '*' || opts.origin === true)) {
     throw new Error(
       `CORS origin ${opts.origin === '*' ? '"*"' : 'true (reflect all)'} cannot be used with credentials enabled. ` +
-      'Use a whitelist instead.'
+        'Use a whitelist instead.'
     );
   }
 
   if (opts.origin === true) {
-    console.warn('[SECURITY WARNING] CORS origin: true reflects all origins. ' +
-                 'This should only be used for public APIs. Use a whitelist array or function for better security.');
+    console.warn(
+      '[SECURITY WARNING] CORS origin: true reflects all origins. ' +
+        'This should only be used for public APIs. Use a whitelist array or function for better security.'
+    );
   }
 
-  const dynamicOrigin = opts.origin !== false && opts.origin !== '*' && typeof opts.origin !== 'string';
+  const dynamicOrigin =
+    opts.origin !== false && opts.origin !== '*' && typeof opts.origin !== 'string';
 
   return async (ctx, next) => {
     if (dynamicOrigin) {
@@ -70,7 +73,8 @@ function cors(options = {}) {
       }
     }
 
-    const isPreflight = ctx.method === 'OPTIONS' &&
+    const isPreflight =
+      ctx.method === 'OPTIONS' &&
       ctx.get('origin') !== undefined &&
       ctx.get('access-control-request-method') !== undefined;
 
@@ -122,7 +126,7 @@ async function getOrigin(ctx, opts) {
   }
 
   if (Array.isArray(origin) && requestOrigin) {
-    const allowed = origin.some(entry =>
+    const allowed = origin.some((entry) =>
       entry instanceof RegExp ? entry.test(requestOrigin) : entry === requestOrigin
     );
     return allowed ? requestOrigin : null;
@@ -144,7 +148,9 @@ function appendVary(ctx, field) {
     ctx.set('Vary', field);
     return;
   }
-  const fields = String(current).split(',').map(f => f.trim().toLowerCase());
+  const fields = String(current)
+    .split(',')
+    .map((f) => f.trim().toLowerCase());
   if (!fields.includes(field.toLowerCase()) && !fields.includes('*')) {
     ctx.set('Vary', `${current}, ${field}`);
   }
@@ -155,13 +161,14 @@ function handlePreflight(ctx, opts) {
 
   const requestedHeaders = ctx.get('access-control-request-headers');
   if (requestedHeaders) {
-    const allowedHeaders = typeof opts.allowedHeaders === 'function'
-      ? opts.allowedHeaders(ctx)
-      : opts.allowedHeaders;
+    const allowedHeaders =
+      typeof opts.allowedHeaders === 'function' ? opts.allowedHeaders(ctx) : opts.allowedHeaders;
 
     if (allowedHeaders) {
-      ctx.set('Access-Control-Allow-Headers',
-        Array.isArray(allowedHeaders) ? allowedHeaders.join(', ') : allowedHeaders);
+      ctx.set(
+        'Access-Control-Allow-Headers',
+        Array.isArray(allowedHeaders) ? allowedHeaders.join(', ') : allowedHeaders
+      );
     }
   }
 

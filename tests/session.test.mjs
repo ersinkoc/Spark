@@ -6,28 +6,29 @@ import { spark, serve, request, cookieHeader, delay } from './helpers.mjs';
 
 const { session } = spark;
 
-const sessionApp = (options = {}) => serve(app => {
-  app.use(session({ secret: 'test-secret', ...options }));
-  app.get('/set', async ctx => {
-    ctx.session.userId = Number(ctx.query.id || 1);
-    await ctx.json({ ok: true, isNew: ctx.session.isNew });
+const sessionApp = (options = {}) =>
+  serve((app) => {
+    app.use(session({ secret: 'test-secret', ...options }));
+    app.get('/set', async (ctx) => {
+      ctx.session.userId = Number(ctx.query.id || 1);
+      await ctx.json({ ok: true, isNew: ctx.session.isNew });
+    });
+    app.get('/get', (ctx) => ctx.json({ userId: ctx.session.userId ?? null, id: ctx.session.id }));
+    app.get('/logout', async (ctx) => {
+      await ctx.session.destroy();
+      ctx.json({ out: true });
+    });
+    app.get('/regenerate', async (ctx) => {
+      const before = ctx.session.id;
+      await ctx.session.regenerate();
+      ctx.session.fresh = true;
+      ctx.json({ changed: before !== ctx.session.id });
+    });
+    app.get('/text', (ctx) => {
+      ctx.session.viaText = true;
+      ctx.text('saved');
+    });
   });
-  app.get('/get', ctx => ctx.json({ userId: ctx.session.userId ?? null, id: ctx.session.id }));
-  app.get('/logout', async ctx => {
-    await ctx.session.destroy();
-    ctx.json({ out: true });
-  });
-  app.get('/regenerate', async ctx => {
-    const before = ctx.session.id;
-    await ctx.session.regenerate();
-    ctx.session.fresh = true;
-    ctx.json({ changed: before !== ctx.session.id });
-  });
-  app.get('/text', ctx => {
-    ctx.session.viaText = true;
-    ctx.text('saved');
-  });
-});
 
 describe('session', () => {
   it('requires a secret', () => {
@@ -40,7 +41,9 @@ describe('session', () => {
     const set = await request(port, { path: '/set?id=7' });
     expect(set.json()).toEqual({ ok: true, isNew: true });
     const setCookie = set.headers['set-cookie'][0];
-    expect(setCookie).toMatch(/^connect\.sid=[a-f0-9]{64}\.[\w-]+; Path=\/; Max-Age=60; HttpOnly; SameSite=Lax$/);
+    expect(setCookie).toMatch(
+      /^connect\.sid=[a-f0-9]{64}\.[\w-]+; Path=\/; Max-Age=60; HttpOnly; SameSite=Lax$/
+    );
     const cookie = cookieHeader(set);
     expect((await request(port, { path: '/get', headers: { cookie } })).json().userId).toBe(7);
   });
@@ -57,8 +60,15 @@ describe('session', () => {
     const cookie = cookieHeader(await request(port, { path: '/set?id=7' }));
     const [name, value] = cookie.split('=');
     const [id] = value.split('.');
-    for (const forged of [`${name}=${id}`, `${name}=${id}.forged`, `${name}=${id.replace(/^./, c => (c === 'a' ? 'b' : 'a'))}.${value.split('.')[1]}`]) {
-      expect((await request(port, { path: '/get', headers: { cookie: forged } })).json().userId, forged).toBeNull();
+    for (const forged of [
+      `${name}=${id}`,
+      `${name}=${id}.forged`,
+      `${name}=${id.replace(/^./, (c) => (c === 'a' ? 'b' : 'a'))}.${value.split('.')[1]}`,
+    ]) {
+      expect(
+        (await request(port, { path: '/get', headers: { cookie: forged } })).json().userId,
+        forged
+      ).toBeNull();
     }
   });
 
@@ -92,7 +102,9 @@ describe('session', () => {
     const { port } = await sessionApp();
     const cookie = cookieHeader(await request(port, { path: '/set' }));
     const out = await request(port, { path: '/logout', headers: { cookie } });
-    expect(out.headers['set-cookie'][0]).toMatch(/^connect\.sid=; Path=\/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0$/);
+    expect(out.headers['set-cookie'][0]).toMatch(
+      /^connect\.sid=; Path=\/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0$/
+    );
     expect((await request(port, { path: '/get', headers: { cookie } })).json().userId).toBeNull();
 
     const cookie2 = cookieHeader(await request(port, { path: '/set' }));
@@ -109,7 +121,7 @@ describe('session', () => {
     const { port, app } = await sessionApp({ store });
     const res = await request(port, { path: '/set', timeout: 2000 });
     expect(res.status).toBe(500);
-    expect(app.errors.map(e => e.message)).toEqual(['store offline']);
+    expect(app.errors.map((e) => e.message)).toEqual(['store offline']);
   });
 
   it('saveUninitialized and rolling control when cookies are sent', async () => {
@@ -119,7 +131,9 @@ describe('session', () => {
     expect((await request(eager.port, { path: '/get' })).headers['set-cookie']).toHaveLength(1);
     const rolling = await sessionApp({ rolling: true });
     const cookie = cookieHeader(await request(rolling.port, { path: '/set' }));
-    expect((await request(rolling.port, { path: '/get', headers: { cookie } })).headers['set-cookie']).toHaveLength(1);
+    expect(
+      (await request(rolling.port, { path: '/get', headers: { cookie } })).headers['set-cookie']
+    ).toHaveLength(1);
   });
 
   it('FileStore persists sessions and rejects path-like ids', async () => {

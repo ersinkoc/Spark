@@ -13,13 +13,13 @@ class Logger extends EventEmitter {
       skip: options.skip || DEFAULT_SKIP,
       stream: options.stream || process.stdout,
       immediate: options.immediate || false,
-      ...options
+      ...options,
     };
   }
 
   format(tokens, ctx) {
     const format = this.options.format;
-    
+
     if (typeof format === 'function') {
       return format(tokens, ctx);
     }
@@ -37,7 +37,11 @@ class Logger extends EventEmitter {
     }
 
     const responseTime = Date.now() - start;
-    const contentLength = length || (ctx.res && ctx.res.getHeader && ctx.res.getHeader('content-length')) || ctx.getHeader('content-length') || '-';
+    const contentLength =
+      length ||
+      (ctx.res && ctx.res.getHeader && ctx.res.getHeader('content-length')) ||
+      ctx.getHeader('content-length') ||
+      '-';
 
     const tokens = {
       method: ctx.method,
@@ -51,11 +55,11 @@ class Logger extends EventEmitter {
       'remote-user': ctx.user ? ctx.user.name : '-',
       date: new Date().toISOString(),
       'http-version': ctx.req.httpVersion,
-      res: ctx.res
+      res: ctx.res,
     };
 
     const line = this.format(tokens, ctx);
-    
+
     if (this.options.stream) {
       this.options.stream.write(line + '\n');
     }
@@ -69,7 +73,7 @@ function logger(options = {}) {
 
   return async (ctx, next) => {
     const start = Date.now();
-    
+
     if (options.immediate) {
       log.log(ctx, start);
     }
@@ -84,25 +88,28 @@ function logger(options = {}) {
 
 function morgan(format, options = {}) {
   const formats = {
-    combined: ':remote-addr - :remote-user [:date] ":method :url HTTP/:http-version" :status :content-length ":referrer" ":user-agent"',
-    common: ':remote-addr - :remote-user [:date] ":method :url HTTP/:http-version" :status :content-length',
+    combined:
+      ':remote-addr - :remote-user [:date] ":method :url HTTP/:http-version" :status :content-length ":referrer" ":user-agent"',
+    common:
+      ':remote-addr - :remote-user [:date] ":method :url HTTP/:http-version" :status :content-length',
     dev: ':method :url :status :response-time ms - :content-length',
-    short: ':remote-addr :remote-user :method :url HTTP/:http-version :status :content-length - :response-time ms',
-    tiny: ':method :url :status :content-length - :response-time ms'
+    short:
+      ':remote-addr :remote-user :method :url HTTP/:http-version :status :content-length - :response-time ms',
+    tiny: ':method :url :status :content-length - :response-time ms',
   };
 
   const logFormat = formats[format] || format || formats.dev;
-  
+
   return logger({
     ...options,
-    format: logFormat
+    format: logFormat,
   });
 }
 
 function accessLog(options = {}) {
   const opts = {
     format: 'combined',
-    ...options
+    ...options,
   };
 
   return morgan(opts.format, opts);
@@ -119,15 +126,15 @@ function devLogger(options = {}) {
 
   const colorMethod = (method) => {
     const colors = {
-      GET: '\x1b[32m',    // Green
-      POST: '\x1b[33m',   // Yellow
-      PUT: '\x1b[34m',    // Blue
+      GET: '\x1b[32m', // Green
+      POST: '\x1b[33m', // Yellow
+      PUT: '\x1b[34m', // Blue
       DELETE: '\x1b[31m', // Red
-      PATCH: '\x1b[35m',  // Magenta
-      HEAD: '\x1b[36m',   // Cyan
-      OPTIONS: '\x1b[37m' // White
+      PATCH: '\x1b[35m', // Magenta
+      HEAD: '\x1b[36m', // Cyan
+      OPTIONS: '\x1b[37m', // White
     };
-    
+
     const color = colors[method] || '\x1b[37m';
     return `${color}${method}\x1b[0m`;
   };
@@ -139,17 +146,17 @@ function devLogger(options = {}) {
       const url = tokens.url;
       const responseTime = tokens['response-time'];
       const contentLength = tokens['content-length'];
-      
+
       return `${method} ${url} ${status} ${responseTime}ms - ${contentLength}`;
     },
-    ...options
+    ...options,
   });
 }
 
 function errorLogger(options = {}) {
   const opts = {
     skip: (ctx) => ctx.statusCode < 400,
-    ...options
+    ...options,
   };
 
   return logger(opts);
@@ -159,7 +166,7 @@ function requestLogger(options = {}) {
   const opts = {
     immediate: true,
     format: ':method :url',
-    ...options
+    ...options,
   };
 
   return logger(opts);
@@ -177,12 +184,12 @@ function structuredLogger(options = {}) {
         contentLength: tokens['content-length'],
         userAgent: tokens['user-agent'],
         ip: tokens['remote-addr'],
-        referrer: tokens.referrer
+        referrer: tokens.referrer,
       };
 
       return JSON.stringify(logData);
     },
-    ...options
+    ...options,
   };
 
   return logger(opts);

@@ -33,10 +33,11 @@ afterAll(() => {
   fs.rmSync(path.dirname(root), { recursive: true, force: true });
 });
 
-const staticApp = options => serve(app => {
-  app.use(serveStatic(root, options));
-  app.get('/fallback', ctx => ctx.text('fallback'));
-});
+const staticApp = (options) =>
+  serve((app) => {
+    app.use(serveStatic(root, options));
+    app.get('/fallback', (ctx) => ctx.text('fallback'));
+  });
 
 describe('static files', () => {
   it('serves files with type, length, ETag and Last-Modified', async () => {
@@ -48,11 +49,13 @@ describe('static files', () => {
       'content-type': 'text/plain; charset=utf-8',
       'content-length': '10',
       'accept-ranges': 'bytes',
-      'cache-control': 'public, max-age=60'
+      'cache-control': 'public, max-age=60',
     });
     expect(res.headers.etag).toMatch(/^"[a-f0-9]{32}"$/);
     expect(res.headers['last-modified']).toBeDefined();
-    expect((await request(port, { path: '/page.html' })).headers['content-type']).toBe('text/html; charset=utf-8');
+    expect((await request(port, { path: '/page.html' })).headers['content-type']).toBe(
+      'text/html; charset=utf-8'
+    );
     expect((await request(port, { path: '/empty.txt' })).headers['content-length']).toBe('0');
   });
 
@@ -67,10 +70,33 @@ describe('static files', () => {
   it('answers conditional requests with 304', async () => {
     const { port } = await staticApp();
     const first = await request(port, { path: '/hello.txt' });
-    expect((await request(port, { path: '/hello.txt', headers: { 'if-none-match': first.headers.etag } })).status).toBe(304);
-    expect((await request(port, { path: '/hello.txt', headers: { 'if-none-match': `W/${first.headers.etag}, "other"` } })).status).toBe(304);
-    expect((await request(port, { path: '/hello.txt', headers: { 'if-modified-since': first.headers['last-modified'] } })).status).toBe(304);
-    expect((await request(port, { path: '/hello.txt', headers: { 'if-none-match': '"stale"' } })).status).toBe(200);
+    expect(
+      (
+        await request(port, {
+          path: '/hello.txt',
+          headers: { 'if-none-match': first.headers.etag },
+        })
+      ).status
+    ).toBe(304);
+    expect(
+      (
+        await request(port, {
+          path: '/hello.txt',
+          headers: { 'if-none-match': `W/${first.headers.etag}, "other"` },
+        })
+      ).status
+    ).toBe(304);
+    expect(
+      (
+        await request(port, {
+          path: '/hello.txt',
+          headers: { 'if-modified-since': first.headers['last-modified'] },
+        })
+      ).status
+    ).toBe(304);
+    expect(
+      (await request(port, { path: '/hello.txt', headers: { 'if-none-match': '"stale"' } })).status
+    ).toBe(200);
   });
 
   it('serves byte ranges with 206 and Content-Range (previously 200 without headers)', async () => {
@@ -96,16 +122,26 @@ describe('static files', () => {
       expect(res.status, range).toBe(416);
       expect(res.headers['content-range'], range).toBe('bytes */10');
     }
-    expect((await request(port, { path: '/hello.txt', headers: { range: 'items=0-1' } })).status).toBe(200);
+    expect(
+      (await request(port, { path: '/hello.txt', headers: { range: 'items=0-1' } })).status
+    ).toBe(200);
   });
 
   it('sends the whole file for several satisfiable ranges (previously 416)', async () => {
     const { port } = await staticApp();
     const multi = await request(port, { path: '/hello.txt', headers: { range: 'bytes=0-1,3-4' } });
-    expect([multi.status, multi.headers['content-range'], multi.text]).toEqual([200, undefined, '0123456789']);
+    expect([multi.status, multi.headers['content-range'], multi.text]).toEqual([
+      200,
+      undefined,
+      '0123456789',
+    ]);
     // Only one of the ranges is satisfiable: that one is served
     const one = await request(port, { path: '/hello.txt', headers: { range: 'bytes=0-1,50-60' } });
-    expect([one.status, one.headers['content-range'], one.text]).toEqual([206, 'bytes 0-1/10', '01']);
+    expect([one.status, one.headers['content-range'], one.text]).toEqual([
+      206,
+      'bytes 0-1/10',
+      '01',
+    ]);
   });
 
   it('blocks path traversal in every encoding', async () => {
@@ -116,7 +152,7 @@ describe('static files', () => {
       '/%252e%252e%252fpublic-secret%252fsecret.txt',
       '/..%5cpublic-secret%5csecret.txt',
       '/hello.txt%00.png',
-      '/docs/..%2f..%2fpublic-secret/secret.txt'
+      '/docs/..%2f..%2fpublic-secret/secret.txt',
     ];
     for (const attempt of attempts) {
       const res = await request(port, { path: attempt });
@@ -125,7 +161,10 @@ describe('static files', () => {
     }
     // Raw and %2e-encoded '..' segments are normalized by the URL parser and stay inside the root
     expect((await request(port, { path: '/%2e%2e/public-secret/secret.txt' })).status).toBe(404);
-    const raw = await rawRequest(port, 'GET /../public-secret/secret.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n');
+    const raw = await rawRequest(
+      port,
+      'GET /../public-secret/secret.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'
+    );
     expect(raw).not.toContain('outside root');
     expect((await request(port, { path: '/bad%E0%A4%A' })).status).toBe(400);
   });
@@ -161,16 +200,23 @@ describe('static files', () => {
   });
 
   it('works when mounted under a prefix', async () => {
-    const { port } = await serve(app => app.use('/assets', serveStatic(root)));
+    const { port } = await serve((app) => app.use('/assets', serveStatic(root)));
     expect((await request(port, { path: '/assets/hello.txt' })).text).toBe('0123456789');
     const redirect = await request(port, { path: '/assets/docs' });
     expect(redirect.headers.location).toBe('/assets/docs/');
   });
 
   it('calls setHeaders and survives it throwing', async () => {
-    const { port } = await serve(app => {
-      app.use('/a', serveStatic(root, { setHeaders: ctx => ctx.set('X-Static', 'yes') }));
-      app.use('/b', serveStatic(root, { setHeaders: () => { throw new Error('bad hook'); } }));
+    const { port } = await serve((app) => {
+      app.use('/a', serveStatic(root, { setHeaders: (ctx) => ctx.set('X-Static', 'yes') }));
+      app.use(
+        '/b',
+        serveStatic(root, {
+          setHeaders: () => {
+            throw new Error('bad hook');
+          },
+        })
+      );
     });
     expect((await request(port, { path: '/a/hello.txt' })).headers['x-static']).toBe('yes');
     const originalError = console.error;
@@ -194,25 +240,33 @@ describe('static files', () => {
     let received = 0;
     try {
       await new Promise((resolve, reject) => {
-        http.get({ host: '127.0.0.1', port, path: '/big.bin' }, res => {
-          expect(res.headers['content-length']).toBe(String(BIG));
-          res.pause();
-          // While the client does not read, the server must stop reading the file
-          setTimeout(() => {
-            try {
-              expect(streams).toHaveLength(1);
-              expect(streams[0].bytesRead).toBeLessThan(BIG);
-              expect(streams[0].isPaused() || streams[0].readableFlowing === false || streams[0].readableLength > 0).toBe(true);
-            } catch (error) {
-              reject(error);
-              return;
-            }
-            res.on('data', chunk => { received += chunk.length; });
-            res.on('end', resolve);
-            res.resume();
-          }, 200);
-          res.on('error', reject);
-        }).on('error', reject);
+        http
+          .get({ host: '127.0.0.1', port, path: '/big.bin' }, (res) => {
+            expect(res.headers['content-length']).toBe(String(BIG));
+            res.pause();
+            // While the client does not read, the server must stop reading the file
+            setTimeout(() => {
+              try {
+                expect(streams).toHaveLength(1);
+                expect(streams[0].bytesRead).toBeLessThan(BIG);
+                expect(
+                  streams[0].isPaused() ||
+                    streams[0].readableFlowing === false ||
+                    streams[0].readableLength > 0
+                ).toBe(true);
+              } catch (error) {
+                reject(error);
+                return;
+              }
+              res.on('data', (chunk) => {
+                received += chunk.length;
+              });
+              res.on('end', resolve);
+              res.resume();
+            }, 200);
+            res.on('error', reject);
+          })
+          .on('error', reject);
       });
     } finally {
       fs.createReadStream = originalCreateReadStream;
@@ -222,13 +276,15 @@ describe('static files', () => {
 
   it('survives clients aborting a download', async () => {
     const { app, port } = await staticApp();
-    await new Promise(resolve => {
-      http.get({ host: '127.0.0.1', port, path: '/big.bin' }, res => {
-        res.once('data', () => {
-          res.destroy();
-          resolve();
-        });
-      }).on('error', resolve);
+    await new Promise((resolve) => {
+      http
+        .get({ host: '127.0.0.1', port, path: '/big.bin' }, (res) => {
+          res.once('data', () => {
+            res.destroy();
+            resolve();
+          });
+        })
+        .on('error', resolve);
     });
     await delay(50);
     expect(app.listening).toBe(true);
@@ -236,7 +292,11 @@ describe('static files', () => {
   });
 
   it('serveStatic alias works', async () => {
-    const { port } = await serve(app => app.use(serveStatic.serveStatic(root)));
-    expect(statusLine(await rawRequest(port, 'GET /hello.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'))).toBe('HTTP/1.1 200 OK');
+    const { port } = await serve((app) => app.use(serveStatic.serveStatic(root)));
+    expect(
+      statusLine(
+        await rawRequest(port, 'GET /hello.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n')
+      )
+    ).toBe('HTTP/1.1 200 OK');
   });
 });

@@ -18,7 +18,7 @@ function security(options = {}) {
     permittedCrossDomainPolicies: options.permittedCrossDomainPolicies !== false,
     referrerPolicy: options.referrerPolicy !== false,
     xssFilter: options.xssFilter !== false,
-    ...options
+    ...options,
   };
 
   return async (ctx, next) => {
@@ -96,14 +96,14 @@ function setContentSecurityPolicy(ctx, options) {
     'frame-ancestors': ["'none'"],
     'form-action': ["'self'"],
     'base-uri': ["'self'"],
-    'manifest-src': ["'self'"]
+    'manifest-src': ["'self'"],
   };
 
   const policy = typeof options === 'object' ? { ...defaultPolicy, ...options } : defaultPolicy;
-  
+
   const policyString = Object.keys(policy)
-    .filter(key => policy[key] !== false && policy[key] !== null && policy[key] !== undefined)
-    .map(key => `${key} ${[].concat(policy[key]).join(' ')}`.trim())
+    .filter((key) => policy[key] !== false && policy[key] !== null && policy[key] !== undefined)
+    .map((key) => `${key} ${[].concat(policy[key]).join(' ')}`.trim())
     .join('; ');
 
   ctx.set('Content-Security-Policy', policyString);
@@ -127,8 +127,13 @@ function setFrameguard(ctx, options) {
       }
 
       // Validate domain format (basic check for valid hostname)
-      const domainRegex = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
-      if (!domainRegex.test(options.domain) && !options.domain.startsWith('http://') && !options.domain.startsWith('https://')) {
+      const domainRegex =
+        /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+      if (
+        !domainRegex.test(options.domain) &&
+        !options.domain.startsWith('http://') &&
+        !options.domain.startsWith('https://')
+      ) {
         throw new Error('Invalid domain format');
       }
 
@@ -143,17 +148,17 @@ function setHSTS(ctx, options) {
   const defaults = {
     maxAge: 31536000, // 1 year
     includeSubDomains: true,
-    preload: false
+    preload: false,
   };
 
   const opts = typeof options === 'object' ? { ...defaults, ...options } : defaults;
-  
+
   let hstsHeader = `max-age=${opts.maxAge}`;
-  
+
   if (opts.includeSubDomains) {
     hstsHeader += '; includeSubDomains';
   }
-  
+
   if (opts.preload) {
     hstsHeader += '; preload';
   }
@@ -200,7 +205,9 @@ function csrf(options = {}) {
     headerName: (options.headerName || 'x-csrf-token').toLowerCase(),
     bodyName: options.bodyName || '_csrf',
     sessionKey: options.sessionKey || 'csrfSecret',
-    ignoreMethods: (options.ignoreMethods || ['GET', 'HEAD', 'OPTIONS']).map(m => m.toUpperCase())
+    ignoreMethods: (options.ignoreMethods || ['GET', 'HEAD', 'OPTIONS']).map((m) =>
+      m.toUpperCase()
+    ),
   };
 
   return async (ctx, next) => {
@@ -254,13 +261,16 @@ function getClientSecret(ctx, opts) {
     path: '/',
     httpOnly: true,
     sameSite: 'Strict',
-    ...(opts.cookieOptions || {})
+    ...(opts.cookieOptions || {}),
   });
   return secret;
 }
 
 function tokenDigest(salt, clientSecret, serverSecret) {
-  return crypto.createHmac('sha256', String(serverSecret)).update(`${salt}.${clientSecret}`).digest('hex');
+  return crypto
+    .createHmac('sha256', String(serverSecret))
+    .update(`${salt}.${clientSecret}`)
+    .digest('hex');
 }
 
 /**
@@ -292,7 +302,10 @@ function verifyToken(token, clientSecret, serverSecret = clientSecret) {
   const hashBuffer = Buffer.from(token.slice(16), 'hex');
   const expectedBuffer = Buffer.from(tokenDigest(salt, clientSecret, serverSecret), 'hex');
 
-  return hashBuffer.length === expectedBuffer.length && crypto.timingSafeEqual(hashBuffer, expectedBuffer);
+  return (
+    hashBuffer.length === expectedBuffer.length &&
+    crypto.timingSafeEqual(hashBuffer, expectedBuffer)
+  );
 }
 
 function getTokenFromRequest(ctx, opts) {
@@ -326,7 +339,7 @@ function csrfToken(ctx, options = {}) {
     ...options,
     secret: options.secret || throwMissingCsrfSecretError(),
     cookieName: options.cookieName || '_csrf',
-    sessionKey: options.sessionKey || 'csrfSecret'
+    sessionKey: options.sessionKey || 'csrfSecret',
   };
   return generateToken(getClientSecret(ctx, opts), opts.secret);
 }
@@ -335,20 +348,20 @@ function xssProtection(options = {}) {
   const opts = {
     escapeHtml: options.escapeHtml !== false,
     escapeJson: options.escapeJson !== false,
-    ...options
+    ...options,
   };
 
   return async (ctx, next) => {
     if (opts.escapeHtml) {
       const originalHtml = ctx.html;
-      ctx.html = function(data) {
+      ctx.html = function (data) {
         return originalHtml.call(this, escapeHtml(data));
       };
     }
 
     if (opts.escapeJson) {
       const originalJson = ctx.json;
-      ctx.json = function(data) {
+      ctx.json = function (data) {
         return originalJson.call(this, escapeJsonValues(data));
       };
     }
@@ -363,7 +376,7 @@ function escapeHtml(text) {
     '<': '&lt;',
     '>': '&gt;',
     '"': '&quot;',
-    "'": '&#39;'
+    "'": '&#39;',
   };
 
   return String(text).replace(/[&<>"']/g, (s) => map[s]);
@@ -386,7 +399,7 @@ function escapeJsonValues(obj) {
         value: escapeJsonValues(value),
         enumerable: true,
         writable: true,
-        configurable: true
+        configurable: true,
       });
     }
     return escaped;
@@ -413,16 +426,16 @@ function requestSizeLimit(options = {}) {
     limit: options.limit || 1024 * 1024, // 1MB
     message: options.message || 'Request too large',
     statusCode: options.statusCode || 413,
-    ...options
+    ...options,
   };
 
   return async (ctx, next) => {
     const contentLength = parseInt(ctx.get('content-length') || '0', 10);
-    
+
     if (contentLength > opts.limit) {
       return ctx.status(opts.statusCode).json({
         error: 'Request Too Large',
-        message: opts.message
+        message: opts.message,
       });
     }
 
@@ -433,8 +446,8 @@ function requestSizeLimit(options = {}) {
 function throwMissingCsrfSecretError() {
   throw new Error(
     'CSRF secret is required for security. ' +
-    'Please provide a secret in the csrf options: ' +
-    'csrf({ secret: "your-secret-here" })'
+      'Please provide a secret in the csrf options: ' +
+      'csrf({ secret: "your-secret-here" })'
   );
 }
 

@@ -19,36 +19,36 @@ const { createMiddleware } = require('./middleware');
 
 /**
  * Core Application class that extends EventEmitter to provide a web server framework
- * 
+ *
  * The Application class is the foundation of the Spark framework, providing HTTP/HTTPS server
  * capabilities, middleware support, routing, error handling, and graceful shutdown mechanisms.
  * It supports both single-process and cluster modes for high-performance applications.
- * 
+ *
  * @class Application
  * @extends EventEmitter
  * @since 1.0.0
- * 
+ *
  * @fires Application#error - Emitted when an application error occurs
  * @fires Application#listening - Emitted when the server starts listening
  * @fires Application#close - Emitted when the server closes
  * @fires Application#uncaughtException - Emitted when an uncaught exception occurs
  * @fires Application#unhandledRejection - Emitted when an unhandled promise rejection occurs
- * 
+ *
  * @example
  * // Basic HTTP server
  * const app = new Application({ port: 3000 });
- * 
+ *
  * app.use((ctx, next) => {
  *   // Console.log removed for production
  *   return next();
  * });
- * 
+ *
  * app.get('/', (ctx) => {
  *   ctx.json({ message: 'Hello World!' });
  * });
- * 
+ *
  * app.listen();
- * 
+ *
  * @example
  * // HTTPS server with security options
  * const fs = require('fs');
@@ -59,22 +59,22 @@ const { createMiddleware } = require('./middleware');
  *     cert: fs.readFileSync('certificate.pem')
  *   }
  * });
- * 
+ *
  * app.listen();
- * 
+ *
  * @example
  * // Cluster mode for multi-core systems
  * const app = new Application({
  *   port: 8080,
  *   cluster: true
  * });
- * 
+ *
  * app.listen();
  */
 class Application extends EventEmitter {
   /**
    * Create a new Application instance
-   * 
+   *
    * @param {Object} [options={}] - Configuration options for the application
    * @param {number} [options.port=3000] - Port number to listen on (also reads from PORT env var)
    * @param {string} [options.host='127.0.0.1'] - Host address to bind to (also reads from HOST env var)
@@ -88,16 +88,16 @@ class Application extends EventEmitter {
    *
    * Security middleware (CORS, CSRF, rate limiting, security headers) is not
    * enabled by constructor options; register it with app.use().
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * // Basic configuration
    * const app = new Application({
    *   port: 8080,
    *   host: '0.0.0.0'
    * });
-   * 
+   *
    * @example
    * // With security middleware
    * const { Spark, cors, rateLimit, security } = require('@oxog/spark');
@@ -108,18 +108,18 @@ class Application extends EventEmitter {
    */
   constructor(options = {}) {
     super();
-    
+
     // Set max event listeners to prevent warning
     this.setMaxListeners(50);
-    
+
     const config = {
       port: process.env.PORT || 3000,
-      host: process.env.HOST || '127.0.0.1',  // Secure default: localhost only
+      host: process.env.HOST || '127.0.0.1', // Secure default: localhost only
       cluster: false,
       // Milliseconds close() waits for in-flight requests before it destroys
       // the remaining sockets.
       shutdownTimeout: 10000,
-      ...options
+      ...options,
     };
 
     /**
@@ -146,35 +146,35 @@ class Application extends EventEmitter {
      * @private
      */
     this.middlewares = [];
-    
+
     /**
      * Router instance for handling routes
      * @type {Router}
      * @private
      */
     this.router = new Router();
-    
+
     /**
      * HTTP/HTTPS server instance
      * @type {http.Server|https.Server|null}
      * @private
      */
     this.server = null;
-    
+
     /**
      * Whether the server is currently listening
      * @type {boolean}
      * @private
      */
     this.listening = false;
-    
+
     /**
      * Array of cleanup handler functions
      * @type {Function[]}
      * @private
      */
     this.cleanupHandlers = [];
-    
+
     /**
      * Middleware factory instance
      * @type {Object}
@@ -261,30 +261,30 @@ class Application extends EventEmitter {
 
   /**
    * Add middleware to the application
-   * 
+   *
    * Middleware functions are executed in the order they are added. Each middleware
    * function receives the context object and a next function to continue to the next middleware.
-   * 
+   *
    * @param {string|Function|Router} pathOrMiddleware - Path prefix, middleware function, or router instance
    * @param {Function} [middleware] - Middleware function when first parameter is a path
    * @returns {Application} The application instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * // Global middleware
    * app.use((ctx, next) => {
    *   // Console.log removed for production
    *   return next();
    * });
-   * 
+   *
    * @example
    * // Path-specific middleware
    * app.use('/api', (ctx, next) => {
    *   ctx.set('X-API-Version', '1.0');
    *   return next();
    * });
-   * 
+   *
    * @example
    * // Router middleware
    * const router = new Router();
@@ -299,12 +299,14 @@ class Application extends EventEmitter {
       if (pathOrMiddleware.cleanup) {
         this.cleanupHandlers.push(pathOrMiddleware.cleanup);
       }
-    } else if (typeof pathOrMiddleware === 'string' && (typeof middleware === 'function' ||
-      (middleware && typeof middleware === 'object' && typeof middleware.handle === 'function'))) {
+    } else if (
+      typeof pathOrMiddleware === 'string' &&
+      (typeof middleware === 'function' ||
+        (middleware && typeof middleware === 'object' && typeof middleware.handle === 'function'))
+    ) {
       const prefix = normalizePrefix(pathOrMiddleware);
-      const handler = typeof middleware === 'function'
-        ? middleware
-        : (ctx, next) => middleware.handle(ctx, next);
+      const handler =
+        typeof middleware === 'function' ? middleware : (ctx, next) => middleware.handle(ctx, next);
 
       this.middlewares.push(async (ctx, next) => {
         const remainder = stripPrefix(ctx.path, prefix);
@@ -341,7 +343,11 @@ class Application extends EventEmitter {
       if (typeof middleware === 'function' && middleware.cleanup) {
         this.cleanupHandlers.push(middleware.cleanup);
       }
-    } else if (pathOrMiddleware && typeof pathOrMiddleware === 'object' && typeof pathOrMiddleware.handle === 'function') {
+    } else if (
+      pathOrMiddleware &&
+      typeof pathOrMiddleware === 'object' &&
+      typeof pathOrMiddleware.handle === 'function'
+    ) {
       // This is a router being mounted without path prefix
       const router = pathOrMiddleware;
       this.middlewares.push((ctx, next) => router.handle(ctx, next));
@@ -353,18 +359,18 @@ class Application extends EventEmitter {
 
   /**
    * Register a GET route handler
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - One or more handler functions
    * @returns {Application} The application instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * app.get('/', (ctx) => {
    *   ctx.json({ message: 'Hello World!' });
    * });
-   * 
+   *
    * @example
    * // With middleware
    * app.get('/protected', authenticate, (ctx) => {
@@ -378,13 +384,13 @@ class Application extends EventEmitter {
 
   /**
    * Register a POST route handler
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - One or more handler functions
    * @returns {Application} The application instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * app.post('/users', (ctx) => {
    *   const userData = ctx.body;
@@ -398,13 +404,13 @@ class Application extends EventEmitter {
 
   /**
    * Register a PUT route handler
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - One or more handler functions
    * @returns {Application} The application instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * app.put('/users/:id', (ctx) => {
    *   const id = ctx.params.id;
@@ -419,13 +425,13 @@ class Application extends EventEmitter {
 
   /**
    * Register a DELETE route handler
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - One or more handler functions
    * @returns {Application} The application instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * app.delete('/users/:id', (ctx) => {
    *   const id = ctx.params.id;
@@ -440,13 +446,13 @@ class Application extends EventEmitter {
 
   /**
    * Register a PATCH route handler
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - One or more handler functions
    * @returns {Application} The application instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * app.patch('/users/:id', (ctx) => {
    *   const id = ctx.params.id;
@@ -461,13 +467,13 @@ class Application extends EventEmitter {
 
   /**
    * Register a HEAD route handler
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - One or more handler functions
    * @returns {Application} The application instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * app.head('/users/:id', (ctx) => {
    *   // Check if user exists
@@ -481,13 +487,13 @@ class Application extends EventEmitter {
 
   /**
    * Register an OPTIONS route handler
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - One or more handler functions
    * @returns {Application} The application instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * app.options('/api/*', (ctx) => {
    *   ctx.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
@@ -501,13 +507,13 @@ class Application extends EventEmitter {
 
   /**
    * Register a route handler for all HTTP methods
-   * 
+   *
    * @param {string} path - Route path pattern
    * @param {...Function} handlers - One or more handler functions
    * @returns {Application} The application instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * app.all('/api/*', (ctx, next) => {
    *   ctx.set('X-API-Version', '1.0');
@@ -521,14 +527,14 @@ class Application extends EventEmitter {
 
   /**
    * Handle an incoming HTTP request
-   * 
+   *
    * Creates a new context object and executes the middleware chain.
    * Catches and handles any errors that occur during request processing.
-   * 
+   *
    * @param {http.IncomingMessage} req - The HTTP request object
    * @param {http.ServerResponse} res - The HTTP response object
    * @returns {Promise<void>}
-   * 
+   *
    * @private
    * @since 1.0.0
    */
@@ -556,13 +562,13 @@ class Application extends EventEmitter {
 
   /**
    * Execute the middleware chain for a request
-   * 
+   *
    * Runs all registered middleware functions in order, followed by the router.
    * If no middleware handles the request, returns a 404 Not Found response.
-   * 
+   *
    * @param {Context} ctx - The request context object
    * @returns {Promise<void>}
-   * 
+   *
    * @private
    * @since 1.0.0
    */
@@ -598,14 +604,14 @@ class Application extends EventEmitter {
 
   /**
    * Handle errors that occur during request processing
-   * 
+   *
    * Emits an 'error' event and sends an appropriate error response to the client.
    * In development mode, includes the error message in the response.
-   * 
+   *
    * @param {Error} error - The error that occurred
    * @param {Context} ctx - The request context object
    * @returns {Promise<void>}
-   * 
+   *
    * @private
    * @since 1.0.0
    */
@@ -614,22 +620,21 @@ class Application extends EventEmitter {
     if (!process.env.TEST_MODE) {
       this.emit('error', error, ctx);
     }
-    
+
     if (!ctx.responded) {
       try {
         error = error || {};
         // Use the error's status when it is a valid 4xx/5xx code, else 500
         const rawStatus = Number(error.status || error.statusCode);
-        const statusCode = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus <= 599
-          ? rawStatus
-          : 500;
+        const statusCode =
+          Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
 
         // SECURITY: Sanitize error messages to prevent information disclosure
         const isDevelopment = process.env.NODE_ENV === 'development';
 
         // Prepare error response
         const errorResponse = {
-          status: statusCode
+          status: statusCode,
         };
 
         // SECURITY: Only expose error message for client errors (4xx) or in development
@@ -674,12 +679,12 @@ class Application extends EventEmitter {
 
   /**
    * Create an HTTP or HTTPS server instance
-   * 
+   *
    * Creates either an HTTP or HTTPS server based on the configuration.
    * Sets up error handling for server and client errors.
-   * 
+   *
    * @returns {http.Server|https.Server} The created server instance
-   * 
+   *
    * @private
    * @since 1.0.0
    */
@@ -728,29 +733,29 @@ class Application extends EventEmitter {
 
   /**
    * Start listening for incoming requests
-   * 
+   *
    * Starts the server in either cluster mode (if configured) or single-process mode.
    * Supports various parameter combinations for flexibility.
-   * 
+   *
    * @param {number|Function} [port] - Port number or callback function
    * @param {string|Function} [host] - Host address or callback function
    * @param {Function} [callback] - Callback function called when server starts listening
    * @returns {Application} The application instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * // Use default port and host
    * app.listen();
-   * 
+   *
    * @example
    * // Specify port
    * app.listen(8080);
-   * 
+   *
    * @example
    * // Specify port and host
    * app.listen(8080, '0.0.0.0');
-   * 
+   *
    * @example
    * // With callback
    * app.listen(3000, () => {
@@ -782,23 +787,23 @@ class Application extends EventEmitter {
 
   /**
    * Start the application in cluster mode
-   * 
+   *
    * Creates worker processes equal to the number of CPU cores.
    * Automatically restarts workers if they die.
-   * 
+   *
    * @param {number} port - Port number to listen on
    * @param {string} host - Host address to bind to
    * @param {Function} [callback] - Callback function called when cluster starts
    * @returns {Application} The application instance for method chaining
-   * 
+   *
    * @private
    * @since 1.0.0
    */
   startCluster(port, host, callback) {
     const numCPUs = os.cpus().length;
-    
+
     // Console.log removed for production
-    
+
     for (let i = 0; i < numCPUs; i++) {
       cluster.fork();
     }
@@ -817,17 +822,17 @@ class Application extends EventEmitter {
 
   /**
    * Start the server in single-process mode
-   * 
+   *
    * Creates the server and starts listening on the specified port and host.
    * Emits a 'listening' event when the server is ready.
-   * 
+   *
    * @param {number} port - Port number to listen on
    * @param {string} host - Host address to bind to
    * @param {Function} [callback] - Callback function called when server starts listening
    * @returns {Application} The application instance for method chaining
-   * 
+   *
    * @throws {Error} Throws an error if the server is already listening
-   * 
+   *
    * @private
    * @since 1.0.0
    */
@@ -949,9 +954,12 @@ class Application extends EventEmitter {
 
     await new Promise((resolve, reject) => {
       const timeout = Number(this.options.shutdownTimeout);
-      const forceTimer = setTimeout(() => {
-        this.destroyConnections();
-      }, Number.isFinite(timeout) && timeout >= 0 ? timeout : 10000);
+      const forceTimer = setTimeout(
+        () => {
+          this.destroyConnections();
+        },
+        Number.isFinite(timeout) && timeout >= 0 ? timeout : 10000
+      );
       if (forceTimer.unref) {
         forceTimer.unref();
       }
@@ -974,19 +982,19 @@ class Application extends EventEmitter {
 
   /**
    * Run all registered cleanup handlers
-   * 
+   *
    * Executes cleanup functions registered by middleware in the order they were added.
    * Errors in cleanup handlers are logged but do not prevent other handlers from running.
    * The handlers stay registered, so the next listen()/close() cycle runs them again.
-   * 
+   *
    * @returns {Promise<void>}
-   * 
+   *
    * @private
    * @since 1.0.0
    */
   async runCleanupHandlers() {
     // Console.log removed for production
-    
+
     for (const handler of this.cleanupHandlers) {
       try {
         await handler();
@@ -998,15 +1006,15 @@ class Application extends EventEmitter {
 
   /**
    * Perform a graceful shutdown of the application
-   * 
+   *
    * Stops accepting new connections, waits for existing requests to complete,
    * runs cleanup handlers, and exits the process. Prevents multiple shutdown attempts.
    *
    * @param {number} [exitCode=0] - Process exit code (1 after an uncaught exception)
    * @returns {Promise<void>}
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * // Trigger graceful shutdown
    * process.on('SIGTERM', () => {
@@ -1031,22 +1039,22 @@ class Application extends EventEmitter {
 
   /**
    * Register a cleanup handler for application shutdown
-   * 
+   *
    * Cleanup handlers are called during graceful shutdown to clean up resources
    * like database connections, file handles, or external service connections.
-   * 
+   *
    * @param {Function} handler - Async function to call during shutdown
    * @returns {Application} The application instance for method chaining
-   * 
+   *
    * @since 1.0.0
-   * 
+   *
    * @example
    * // Register database cleanup
    * app.onShutdown(async () => {
    *   await database.close();
    *   // Console.log removed for production
    * });
-   * 
+   *
    * @example
    * // Register multiple cleanup handlers
    * app.onShutdown(() => cache.disconnect())
@@ -1058,7 +1066,6 @@ class Application extends EventEmitter {
     }
     return this;
   }
-
 }
 
 /**

@@ -18,11 +18,11 @@ const SIZE_UNITS = { b: 1, kb: 1024, mb: 1024 * 1024, gb: 1024 * 1024 * 1024 };
 
 /**
  * Create a body parsing middleware
- * 
+ *
  * Automatically parses request bodies based on Content-Type header.
  * Supports JSON, URL-encoded, multipart/form-data, text, and raw binary data.
  * Provides security features like size limits and content validation.
- * 
+ *
  * Bodies larger than `limit` (after decompression) are rejected with 413,
  * malformed bodies with 400, unsupported Content-Encoding with 415. Errors
  * thrown by later middleware or handlers are not caught here; they reach the
@@ -36,20 +36,20 @@ const SIZE_UNITS = { b: 1, kb: 1024, mb: 1024 * 1024, gb: 1024 * 1024 * 1024 };
  * @param {boolean} [options.inflate=true] - Decompress gzip/deflate/br request bodies
  * @param {Function} [options.verify] - Called as verify(req, res, body) after parsing; throwing rejects the request with 400
  * @returns {Function} Express-style middleware function
- * 
+ *
  * @since 1.0.0
- * 
+ *
  * @example
  * // Auto-detect content type
  * app.use(bodyParser());
- * 
+ *
  * @example
  * // JSON only with custom limit
  * app.use(bodyParser({
  *   type: 'json',
  *   limit: 1024 * 512 // 512KB
  * }));
- * 
+ *
  * @example
  * // With verification
  * app.use(bodyParser({
@@ -59,7 +59,7 @@ const SIZE_UNITS = { b: 1, kb: 1024, mb: 1024 * 1024, gb: 1024 * 1024 * 1024 };
  *     }
  *   }
  * }));
- * 
+ *
  * @example
  * // Multiple content types
  * app.use(bodyParser({ type: 'json' }));
@@ -73,7 +73,7 @@ function bodyParser(options = {}) {
     type: options.type || 'auto',
     encoding: options.encoding || 'utf8',
     inflate: options.inflate !== false,
-    verify: options.verify
+    verify: options.verify,
   };
 
   return async (ctx, next) => {
@@ -135,7 +135,7 @@ function bodyParser(options = {}) {
         ctx.status(status).json({
           error: status === 415 ? 'Unsupported Media Type' : 'Bad Request',
           message: error.message,
-          type: error.name
+          type: error.name,
         });
       }
       return undefined;
@@ -246,7 +246,10 @@ function parseJson(text, opts) {
   try {
     return safeJSONParse(text, { maxDepth: 20, maxSize: opts.limit, reviver: dropProtoKeys });
   } catch (error) {
-    throw clientError(400, error.message.startsWith('Invalid JSON') ? error.message : `Invalid JSON: ${error.message}`);
+    throw clientError(
+      400,
+      error.message.startsWith('Invalid JSON') ? error.message : `Invalid JSON: ${error.message}`
+    );
   }
 }
 
@@ -281,7 +284,7 @@ function readBody(req, opts, encoding) {
         gzip: () => zlib.createGunzip(),
         'x-gzip': () => zlib.createGunzip(),
         deflate: () => zlib.createInflate(),
-        br: () => zlib.createBrotliDecompress()
+        br: () => zlib.createBrotliDecompress(),
       };
       if (!decoders[encoding]) {
         reject(clientError(415, `Unsupported Content-Encoding "${encoding}"`));
@@ -397,7 +400,7 @@ function parseMultipartData(buffer, boundary) {
     }
 
     const header = (name) => {
-      const line = headerLines.find(l => l.toLowerCase().startsWith(`${name}:`));
+      const line = headerLines.find((l) => l.toLowerCase().startsWith(`${name}:`));
       return line ? line.slice(name.length + 1).trim() : null;
     };
 
@@ -426,7 +429,7 @@ function parseMultipartData(buffer, boundary) {
         filename: sanitizedFilename,
         contentType: header('content-type') || 'application/octet-stream',
         size: data.length,
-        data
+        data,
       };
     } else {
       fields[name] = Buffer.from(content, 'latin1').toString('utf8');
