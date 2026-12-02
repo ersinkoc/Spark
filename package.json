@@ -1,6 +1,6 @@
 {
   "name": "@oxog/spark",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Zero-dependency Node.js web framework with routing, middleware, body parsing, sessions, CORS, CSRF, rate limiting and security headers",
   "main": "src/index.js",
   "types": "types/index.d.ts",

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-02
+
 ### Documentation
 - README examples compile with `checkJs` and `strict`: the Security example reads
   `SESSION_SECRET` and `CSRF_SECRET` into constants and throws at startup when either is unset
