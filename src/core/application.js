@@ -808,10 +808,14 @@ class Application extends EventEmitter {
       cluster.fork();
     }
 
-    cluster.on('exit', (_worker, _code, _signal) => {
-      // Console.log removed for production
-      cluster.fork();
-    });
+    // Removed by close(), so workers are not restarted after the app is closed.
+    if (!this._clusterExitHandler) {
+      this._clusterExitHandler = (_worker, _code, _signal) => {
+        // Console.log removed for production
+        cluster.fork();
+      };
+      cluster.on('exit', this._clusterExitHandler);
+    }
 
     if (callback) {
       callback();
@@ -908,6 +912,10 @@ class Application extends EventEmitter {
    */
   close() {
     this.removeProcessHandlers();
+    if (this._clusterExitHandler) {
+      cluster.removeListener('exit', this._clusterExitHandler);
+      this._clusterExitHandler = null;
+    }
 
     if (!this.server) {
       return Promise.resolve();

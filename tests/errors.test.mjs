@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import cluster from 'node:cluster';
 import { Readable } from 'node:stream';
 import {
   spark,
@@ -183,6 +184,33 @@ describe('error handling', () => {
     expect(process.listenerCount('SIGTERM')).toBe(before[2] + 1);
     await app.close();
     expect(counts()).toEqual(before);
+  });
+
+  it('cluster mode: close() removes the worker restart listener', async () => {
+    const originalFork = cluster.fork;
+    let forks = 0;
+    cluster.fork = () => {
+      forks++;
+      return {};
+    };
+    const existing = cluster.listeners('exit');
+    const before = existing.length;
+    try {
+      const app = new spark.Spark({ cluster: true });
+      app.listen(0, '127.0.0.1');
+      app.listen(0, '127.0.0.1');
+      expect(cluster.listenerCount('exit')).toBe(before + 1);
+      await app.close();
+      expect(cluster.listenerCount('exit')).toBe(before);
+      forks = 0;
+      cluster.emit('exit', {}, 0, null);
+      expect(forks).toBe(0);
+    } finally {
+      cluster.fork = originalFork;
+      for (const listener of cluster.listeners('exit')) {
+        if (!existing.includes(listener)) cluster.removeListener('exit', listener);
+      }
+    }
   });
 
   it('errorHandling.errorHandler hides 5xx messages outside development', () => {

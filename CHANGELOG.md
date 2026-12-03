@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Cluster mode: the primary's worker-restart listener (`cluster.on('exit')`) was never removed, so
+  workers that exited after `app.close()` were still forked again, and every `listen()` added one
+  more listener (each worker exit then forked several workers). `listen()` installs it once and
+  `close()` removes it.
+
 ## [1.4.1] - 2026-12-02
 
 ### Documentation
