@@ -60,6 +60,33 @@ describe('routing', () => {
     expect((await request(port, { path: '/files/readme' })).status).toBe(404);
   });
 
+  it('matches several params in one segment in linear time, with the same splits', async () => {
+    const { port } = await serve((app) => {
+      app.get('/d/:year-:month-:day', (ctx) => ctx.json(ctx.params));
+      app.get('/f/:file.:ext', (ctx) => ctx.json(ctx.params));
+    });
+    expect((await request(port, { path: '/d/2026-12-03' })).json()).toEqual({
+      year: '2026',
+      month: '12',
+      day: '03',
+    });
+    // The lazy split is kept: the shortest first value that lets the rest match
+    expect((await request(port, { path: '/f/.env.local' })).json()).toEqual({
+      file: '.env',
+      ext: 'local',
+    });
+    expect((await request(port, { path: '/f/a%2Eb.c' })).json()).toEqual({
+      file: 'a.b',
+      ext: 'c',
+    });
+
+    // A path of separators that does not match used to backtrack for seconds
+    const start = Date.now();
+    const res = await request(port, { path: `/d/${'-'.repeat(8000)}/x` });
+    expect(res.status).toBe(404);
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+
   it('captures wildcards', async () => {
     const { port } = await serve((app) => {
       app.get('/files/*', (ctx) => ctx.json(ctx.params));

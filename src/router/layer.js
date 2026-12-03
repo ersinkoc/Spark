@@ -136,6 +136,109 @@ function matchPath(path, regexp, keys) {
   return { path: match[0], params };
 }
 
+const SEGMENT_KEY = /^__sparkSegment(\d+)__$/;
+
+/**
+ * Compile a matcher for a path whose segments hold several parameters
+ * ('/:year-:month-:day', '/:file.:ext').
+ *
+ * The lazy regular expression of such a segment backtracks polynomially when
+ * the rest of the path does not match (a request path made of '-' took seconds).
+ * Here the regular expression captures each such segment whole, and the segment
+ * is split by {@link splitSegment}, which picks the same split as the lazy
+ * expression (the shortest first parameter, then the shortest second, ...) in
+ * linear time.
+ *
+ * Patterns with wildcards or optional parameters, where a segment's position in
+ * the path is not fixed, keep the regular expression alone.
+ *
+ * @param {*} path - Path pattern
+ * @param {Object} options - Matching options (see pathToRegExp)
+ * @returns {null|{regexp: RegExp, keys: Array, segments: Array}} Matcher, or
+ *   null when the pattern needs none
+ * @private
+ */
+function compileSegmentMatcher(path, options = {}) {
+  if (typeof path !== 'string') return null;
+  const pattern = path.replace(/\\\//g, '/');
+  if (pattern.includes('*') || /\/:\w+\?(?=\/|$)/.test(pattern) || /__sparkSegment/.test(pattern)) {
+    return null;
+  }
+  const flags = options.sensitive ? 'y' : 'iy';
+  const segments = [];
+  const rewritten = pattern
+    .split('/')
+    .map((segment) => {
+      const pieces = segment.split(/:(\w+)/);
+      if (pieces.length < 5) return segment; // fewer than two parameters
+      const literals = pieces.filter((_, i) => i % 2 === 0);
+      segments.push({
+        names: pieces.filter((_, i) => i % 2 === 1),
+        literals: literals.map((literal) => ({
+          length: literal.length,
+          regexp: new RegExp(literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags),
+        })),
+      });
+      return `:__sparkSegment${segments.length - 1}__`;
+    })
+    .join('/');
+  if (segments.length === 0) return null;
+  const { regexp, keys } = pathToRegExp(rewritten, options);
+  return { regexp, keys, segments };
+}
+
+/**
+ * Split one path segment into the values of its parameters, choosing what the
+ * lazy pattern `L0([^/]+?)L1([^/]+?)...Ln` chooses, in linear time.
+ *
+ * @param {string} value - Raw path segment (no '/')
+ * @param {{names: string[], literals: Array<{length: number, regexp: RegExp}>}} segment
+ * @returns {null|string[]} Raw parameter values, or null when the segment does not match
+ * @private
+ */
+function splitSegment(value, segment) {
+  const { literals } = segment;
+  const count = literals.length - 1; // number of parameters
+  const n = value.length;
+  const literalAt = (index, position) => {
+    const { regexp, length } = literals[index];
+    if (position + length > n) return false;
+    regexp.lastIndex = position;
+    return regexp.test(value);
+  };
+  if (!literalAt(0, 0)) return null;
+
+  // canEnd[j][p]: parameter j (1-based) may end at p, i.e. literal j matches at p
+  // and the rest of the segment can follow. reachable[j][i]: some p > i qualifies.
+  const canEnd = new Array(count + 2);
+  const reachable = new Array(count + 2);
+  for (let j = count; j >= 1; j--) {
+    const ends = new Uint8Array(n + 1);
+    const later = new Uint8Array(n + 2);
+    for (let p = n; p >= 1; p--) {
+      const next = p + literals[j].length;
+      const rest = j === count ? next === n : next < n && reachable[j + 1][next] === 1;
+      ends[p] = literalAt(j, p) && rest ? 1 : 0;
+      later[p] = ends[p] || later[p + 1];
+    }
+    canEnd[j] = ends;
+    // A parameter starting at i needs an end p >= i + 1
+    reachable[j] = new Uint8Array(n + 1);
+    for (let i = 0; i < n; i++) reachable[j][i] = later[i + 1];
+  }
+
+  let start = literals[0].length;
+  if (start >= n || reachable[1][start] !== 1) return null;
+  const values = [];
+  for (let j = 1; j <= count; j++) {
+    let end = start + 1;
+    while (canEnd[j][end] !== 1) end++;
+    values.push(value.slice(start, end));
+    start = end + literals[j].length;
+  }
+  return values;
+}
+
 class Layer {
   /**
    * @param {string|RegExp} path - Path pattern
@@ -153,6 +256,7 @@ class Layer {
     this.router = router;
     this.regexp = pathToRegExp(path, options);
     this.keys = this.regexp.keys;
+    this.segmentMatcher = compileSegmentMatcher(path, options);
   }
 
   /**
@@ -174,7 +278,33 @@ class Layer {
    * @throws {Error} 400 error for malformed percent-encoding in a parameter
    */
   match(path) {
-    return matchPath(path, this.regexp.regexp, this.keys);
+    const matcher = this.segmentMatcher;
+    if (!matcher) {
+      return matchPath(path, this.regexp.regexp, this.keys);
+    }
+    const match = matcher.regexp.exec(path);
+    if (!match) {
+      return false;
+    }
+    const params = {};
+    for (let i = 1; i < match.length && i - 1 < matcher.keys.length; i++) {
+      const value = match[i];
+      if (value === undefined) continue;
+      const segmentKey = SEGMENT_KEY.exec(matcher.keys[i - 1].name);
+      if (!segmentKey) {
+        params[matcher.keys[i - 1].name] = decodeParam(value);
+        continue;
+      }
+      const segment = matcher.segments[Number(segmentKey[1])];
+      const values = splitSegment(value, segment);
+      if (!values) {
+        return false;
+      }
+      segment.names.forEach((name, index) => {
+        params[name] = decodeParam(values[index]);
+      });
+    }
+    return { path: match[0], params };
   }
 
   /**

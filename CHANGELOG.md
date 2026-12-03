@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Routes with several parameters in one path segment (`/:year-:month-:day`, `/:file.:ext`) were
+  matched with a lazy regular expression that backtracks polynomially when the rest of the path does
+  not match, so one long request path could block the event loop for seconds (the same class as
+  path-to-regexp CVE-2024-45296). Routing now captures such a segment whole and splits it in linear
+  time, choosing exactly the values the regular expression chose. `Router.pathToRegExp()` still
+  returns the same regular expression.
+
 ### Fixed
 - Cluster mode: the primary's worker-restart listener (`cluster.on('exit')`) was never removed, so
   workers that exited after `app.close()` were still forked again, and every `listen()` added one
