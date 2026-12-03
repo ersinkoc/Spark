@@ -268,7 +268,9 @@ class Context {
      * ctx.cookies.session // 'abc123'
      * ctx.cookies.theme // 'dark'
      */
-    this.cookies = {};
+    // Null prototype, as for ctx.query: a cookie named "__proto__" is stored like any
+    // other, and names that were not sent (e.g. "toString") read as undefined
+    this.cookies = Object.create(null);
     const cookieHeader = this.req.headers.cookie;
     if (cookieHeader) {
       cookieHeader.split(';').forEach((cookie) => {

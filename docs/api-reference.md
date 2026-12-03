@@ -235,7 +235,9 @@ Request headers.
 
 #### `cookies`
 
-Parsed cookies.
+Parsed cookies, in an object without a prototype (like `query`): every cookie name, including
+`__proto__`, is an own property, and names that were not sent are `undefined`. Use
+`Object.hasOwn(ctx.cookies, name)` rather than `ctx.cookies.hasOwnProperty(name)`.
 
 #### `session`
 

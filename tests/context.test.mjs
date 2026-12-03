@@ -256,6 +256,31 @@ describe('context', () => {
     );
   });
 
+  it('keeps a cookie named __proto__ and does not inherit Object.prototype names', async () => {
+    const { port } = await serve((app) =>
+      app.get('/c', (ctx) =>
+        ctx.json({
+          own: Object.hasOwn(ctx.cookies, '__proto__'),
+          proto: ctx.cookies['__proto__'],
+          toString: typeof ctx.cookies.toString,
+          keys: Object.keys(ctx.cookies),
+          polluted: Object.hasOwn(Object.prototype, 'a'),
+        })
+      )
+    );
+    const res = await request(port, {
+      path: '/c',
+      headers: { cookie: '__proto__=x; constructor=y; a=1' },
+    });
+    expect(res.json()).toEqual({
+      own: true,
+      proto: 'x',
+      toString: 'undefined',
+      keys: ['__proto__', 'constructor', 'a'],
+      polluted: false,
+    });
+  });
+
   it('ctx.stream() pipes readable streams and skips the body for HEAD', async () => {
     const { port } = await serve((app) =>
       app.get('/s', (ctx) => {

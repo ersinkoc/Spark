@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returns the same regular expression.
 
 ### Fixed
+- `ctx.cookies` dropped a cookie named `__proto__` (the assignment hit the `Object.prototype`
+  setter, so `Cookie: __proto__=x` gave no such cookie), and names the client never sent read as
+  inherited functions (`ctx.cookies.toString`, `ctx.cookies.hasOwnProperty`). `ctx.cookies` is now an
+  object without a prototype, like `ctx.query`: every cookie name is an own property and other names
+  are `undefined`. Use `Object.hasOwn(ctx.cookies, name)` instead of `ctx.cookies.hasOwnProperty(name)`.
 - Cluster mode: the primary's worker-restart listener (`cluster.on('exit')`) was never removed, so
   workers that exited after `app.close()` were still forked again, and every `listen()` added one
   more listener (each worker exit then forked several workers). `listen()` installs it once and
