@@ -444,6 +444,29 @@ describe('rate limiting', () => {
     expect((await request(port, { path: '/bucket' })).status).toBe(429);
   });
 
+  it('keeps defaults for options passed as undefined and rejects invalid numbers', async () => {
+    const limiter = rateLimit({ max: undefined, windowMs: undefined });
+    const bucket = rateLimit.tokenBucket({ capacity: undefined });
+    const { port } = await serve((app) => {
+      app.get('/limited', limiter, (ctx) => ctx.text('ok'));
+      app.get('/bucket', bucket, (ctx) => ctx.text('ok'));
+    });
+    try {
+      const res = await request(port, { path: '/limited' });
+      expect(res.status).toBe(200);
+      expect(res.headers['x-ratelimit-limit']).toBe('100');
+      expect(Date.parse(res.headers['x-ratelimit-reset']) - Date.now()).toBeGreaterThan(60000);
+      expect((await request(port, { path: '/bucket' })).status).toBe(200);
+    } finally {
+      limiter.cleanup();
+      bucket.cleanup();
+    }
+    for (const bad of [{ windowMs: NaN }, { windowMs: 0 }, { windowMs: -1 }, { max: -1 }]) {
+      expect(() => rateLimit(bad)).toThrow(TypeError);
+    }
+    expect(() => rateLimit.tokenBucket({ refillPeriod: 0 })).toThrow(TypeError);
+  });
+
   it('uses X-Forwarded-For only when trustProxy is enabled', async () => {
     const trusted = await serve(
       (app) => {

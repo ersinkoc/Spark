@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `rateLimit()`, `rateLimit.slowDown()` and `rateLimit.tokenBucket()` let an option passed as
+  `undefined` replace its default, so `rateLimit({ max: config.max })` with the setting unset answered
+  every request with a 500 (`max: undefined` reached the `X-RateLimit-Limit` header),
+  `tokenBucket({ capacity: undefined })` answered every request with 429, and `windowMs: undefined`
+  made the window never reset and ran the store cleanup every millisecond. `undefined`/`null` options
+  now keep their defaults, and a `windowMs`/`refillPeriod`/`cleanupPeriod` that is not a positive
+  finite number, or a negative/NaN `max`/`capacity`/`refillRate`/`delayAfter`/`delayMs`/`maxDelayMs`,
+  throws a `TypeError` when the middleware is created.
+
 ## [1.4.2] - 2026-12-03
 
 ### Security

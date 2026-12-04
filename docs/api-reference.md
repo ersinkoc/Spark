@@ -447,6 +447,10 @@ app.use(rateLimit({
 }));
 ```
 
+Options left out or passed as `undefined` use their defaults (`max: 100`, `windowMs: 900000`).
+`windowMs` must be a positive finite number and `max` a number >= 0; other values throw a
+`TypeError` when the middleware is created.
+
 ### Compression
 
 Response compression.

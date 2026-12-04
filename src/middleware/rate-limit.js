@@ -4,6 +4,46 @@ const DEFAULT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const DEFAULT_MAX_REQUESTS = 100;
 const DEFAULT_MESSAGE = 'Too many requests, please try again later.';
 
+/**
+ * Copy the options that were actually given: an option passed as `undefined`
+ * or `null` keeps its default instead of replacing it.
+ *
+ * @param {Object} options - User options
+ * @returns {Object} Options without undefined/null values
+ */
+function givenOptions(options) {
+  const given = {};
+  for (const key of Object.keys(options)) {
+    if (options[key] !== undefined && options[key] !== null) {
+      given[key] = options[key];
+    }
+  }
+  return given;
+}
+
+/**
+ * Reject durations and counts that would break the limiter (NaN, negative, or
+ * a zero/infinite duration).
+ *
+ * @param {Object} opts - Resolved options
+ * @param {string[]} durations - Names that must be positive finite numbers
+ * @param {string[]} counts - Names that must be numbers >= 0
+ */
+function validateNumbers(opts, durations, counts) {
+  for (const name of durations) {
+    const value = opts[name];
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+      throw new TypeError(`${name} must be a positive finite number of milliseconds, got ${value}`);
+    }
+  }
+  for (const name of counts) {
+    const value = opts[name];
+    if (typeof value !== 'number' || Number.isNaN(value) || value < 0) {
+      throw new TypeError(`${name} must be a number >= 0, got ${value}`);
+    }
+  }
+}
+
 class MemoryStore {
   constructor(options = {}) {
     this.store = new Map();
@@ -97,8 +137,9 @@ function rateLimit(options = {}) {
     skipFailedRequests: options.skipFailedRequests || false,
     // SECURITY: Pass maxKeys to MemoryStore to prevent unbounded memory growth
     store: options.store || new MemoryStore({ maxKeys: options.maxKeys }),
-    ...options,
+    ...givenOptions(options),
   };
+  validateNumbers(opts, ['windowMs'], ['max']);
 
   // Start cleanup interval
   let cleanupInterval;
@@ -189,8 +230,9 @@ function slowDown(options = {}) {
     keyGenerator: options.keyGenerator || defaultKeyGenerator,
     // SECURITY FIX (BUG-SEC-009): Pass maxKeys to prevent memory exhaustion in slowDown
     store: options.store || new MemoryStore({ maxKeys: options.maxKeys }),
-    ...options,
+    ...givenOptions(options),
   };
+  validateNumbers(opts, ['windowMs'], ['delayAfter', 'delayMs', 'maxDelayMs']);
 
   // Start cleanup interval for slowDown store
   let cleanupInterval;
@@ -284,8 +326,13 @@ function tokenBucket(options = {}) {
     statusCode: options.statusCode || 429,
     cleanupPeriod: options.cleanupPeriod || 300000, // 5 minutes
     maxBuckets: options.maxBuckets || 10000, // Maximum number of buckets to prevent memory leak
-    ...options,
+    ...givenOptions(options),
   };
+  validateNumbers(
+    opts,
+    ['refillPeriod', 'cleanupPeriod'],
+    ['capacity', 'refillRate', 'maxBuckets']
+  );
 
   const buckets = new Map();
   const lastActivity = new Map();
