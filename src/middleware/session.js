@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
+const { definedOptions } = require('../utils/defined-options');
 
 const DEFAULT_MAX_AGE = 24 * 60 * 60 * 1000; // 24 hours
 
@@ -120,7 +121,7 @@ function session(options = {}) {
       secure: false,
       maxAge: DEFAULT_MAX_AGE,
       sameSite: 'lax',
-      ...options.cookie,
+      ...definedOptions(options.cookie),
     },
     genid: options.genid || generateSessionId,
     rolling: options.rolling || false,

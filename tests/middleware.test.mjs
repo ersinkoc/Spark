@@ -241,6 +241,20 @@ describe('health and metrics', () => {
     ).toBeLessThanOrEqual(before);
   });
 
+  it('treats an undefined timeout as the default and Infinity as no timeout', async () => {
+    const slow = { name: 'slow', check: () => delay(30).then(() => ({ status: 'healthy' })) };
+    const checks = { uptime: true, memory: false, cpu: false, disk: false, custom: [slow] };
+    const { port } = await serve((app) => {
+      app.use(healthCheck({ path: '/default', checks, timeout: undefined }));
+      app.use(healthCheck({ path: '/never', checks, timeout: Infinity }));
+    });
+    expect((await request(port, { path: '/default' })).status).toBe(200);
+    expect((await request(port, { path: '/never' })).status).toBe(200);
+    for (const timeout of [NaN, 0, -1, 'soon']) {
+      expect(() => healthCheck({ timeout })).toThrow(TypeError);
+    }
+  });
+
   it('collects metrics and caps distinct paths', async () => {
     const collector = metrics.createCollector();
     collector.stop();

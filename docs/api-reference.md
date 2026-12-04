@@ -505,6 +505,9 @@ app.use('/health', health({
 }));
 ```
 
+`timeout` (default `5000` ms) bounds each custom check; `Infinity` (or more than ~24.8 days) means no
+timeout, and a value that is not a positive number throws a `TypeError`.
+
 ## Error Handling
 
 ### Custom Error Classes

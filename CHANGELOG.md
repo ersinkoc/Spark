@@ -16,6 +16,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now keep their defaults, and a `windowMs`/`refillPeriod`/`cleanupPeriod` that is not a positive
   finite number, or a negative/NaN `max`/`capacity`/`refillRate`/`delayAfter`/`delayMs`/`maxDelayMs`,
   throws a `TypeError` when the middleware is created.
+- `security()`/`helmet()`, `security.xssProtection()`, `security.requestSizeLimit()`, `session()`
+  cookie options, `logger()` and `healthCheck()` let an option passed as `undefined` replace its
+  default: `security({ hsts: config.hsts })` with the setting unset sent no HSTS header,
+  `xssProtection({ escapeHtml: undefined })` stopped escaping, `requestSizeLimit({ limit: undefined })`
+  accepted any size, `session({ cookie: { httpOnly: undefined } })` dropped `HttpOnly`/`SameSite`, and
+  `healthCheck({ timeout: undefined })` failed every custom check after 1 ms. Such options now keep
+  their defaults.
+- `new Spark({ host: undefined })` (for example `{ host: process.env.BIND }` with the variable unset)
+  dropped the `127.0.0.1` default, so `app.listen()` bound every network interface. `undefined`
+  application options now keep their defaults.
+- `healthCheck({ timeout: Infinity })` (or any timeout above ~24.8 days) failed every custom check
+  after 1 ms because `setTimeout` clamps such delays. Such timeouts now mean "no timeout", and a
+  timeout that is not a positive number (`NaN`, `0`, negative) throws a `TypeError` when the
+  middleware is created.
 
 ## [1.4.2] - 2026-12-03
 

@@ -48,6 +48,12 @@ describe('session', () => {
     expect((await request(port, { path: '/get', headers: { cookie } })).json().userId).toBe(7);
   });
 
+  it('keeps the default cookie flags for cookie options passed as undefined', async () => {
+    const { port } = await sessionApp({ cookie: { httpOnly: undefined, sameSite: undefined } });
+    const setCookie = (await request(port, { path: '/set?id=7' })).headers['set-cookie'][0];
+    expect(setCookie).toMatch(/; Path=\/; Max-Age=86400; HttpOnly; SameSite=Lax$/);
+  });
+
   it('saves sessions modified before ctx.text()/ctx.send()', async () => {
     const { port } = await sessionApp();
     const res = await request(port, { path: '/text' });

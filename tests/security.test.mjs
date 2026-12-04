@@ -29,6 +29,26 @@ describe('security headers', () => {
     expect(headers['x-powered-by']).toBeUndefined();
   });
 
+  it('keeps defaults for options passed as undefined', async () => {
+    const { port } = await serve((app) => {
+      app.use(security({ hsts: undefined, frameguard: undefined }));
+      app.use(security.xssProtection({ escapeHtml: undefined }));
+      app.use(security.requestSizeLimit({ limit: undefined }));
+      app.get('/', (ctx) => ctx.html('<b>x</b>'));
+      app.post('/', (ctx) => ctx.text('ok'));
+    });
+    const res = await request(port, { path: '/' });
+    expect(res.headers['strict-transport-security']).toBe('max-age=31536000; includeSubDomains');
+    expect(res.headers['x-frame-options']).toBeDefined();
+    expect(res.text).toContain('&lt;b&gt;');
+    const big = await request(port, {
+      method: 'POST',
+      path: '/',
+      headers: { 'content-type': 'text/plain', 'content-length': String(2 * 1024 * 1024) },
+    });
+    expect(big.status).toBe(413);
+  });
+
   it('applies options and lets headers be disabled', async () => {
     const { port } = await serve((app) => {
       app.use(

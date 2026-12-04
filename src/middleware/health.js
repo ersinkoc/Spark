@@ -3,8 +3,12 @@
 const os = require('os');
 const fs = require('fs');
 const { promisify } = require('util');
+const { definedOptions } = require('../utils/defined-options');
 
 const stat = promisify(fs.stat);
+
+/** @constant {number} Largest delay setTimeout accepts (~24.8 days) */
+const MAX_TIMER_DELAY = 2147483647;
 
 /**
  * Health check middleware with configurable checks
@@ -23,8 +27,15 @@ function healthCheck(options = {}) {
     },
     timeout: 5000,
     includeDetails: process.env.NODE_ENV !== 'production',
-    ...options,
+    ...definedOptions(options),
   };
+
+  // Longer timeouts (including Infinity) mean "no timeout": setTimeout would
+  // clamp them to 1 ms and fail every custom check immediately.
+  opts.timeout = Number(opts.timeout);
+  if (!(opts.timeout > 0)) {
+    throw new TypeError('healthCheck: timeout must be a positive number of milliseconds');
+  }
 
   return async (ctx, next) => {
     if (ctx.path !== opts.path) {
@@ -160,7 +171,9 @@ async function performHealthChecks(opts) {
       const result = await Promise.race([
         Promise.resolve().then(() => customCheck.check()),
         new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error('Health check timeout')), opts.timeout);
+          if (opts.timeout <= MAX_TIMER_DELAY) {
+            timer = setTimeout(() => reject(new Error('Health check timeout')), opts.timeout);
+          }
         }),
       ]).finally(() => clearTimeout(timer));
 

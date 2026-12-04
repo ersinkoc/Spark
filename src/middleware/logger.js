@@ -1,6 +1,7 @@
 'use strict';
 
 const { EventEmitter } = require('events');
+const { definedOptions } = require('../utils/defined-options');
 
 const DEFAULT_FORMAT = ':method :url :status :response-time ms';
 const DEFAULT_SKIP = () => false;
@@ -13,7 +14,7 @@ class Logger extends EventEmitter {
       skip: options.skip || DEFAULT_SKIP,
       stream: options.stream || process.stdout,
       immediate: options.immediate || false,
-      ...options,
+      ...definedOptions(options),
     };
   }
 

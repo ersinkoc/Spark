@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { definedOptions } = require('../utils/defined-options');
 
 function security(options = {}) {
   const opts = {
@@ -18,7 +19,7 @@ function security(options = {}) {
     permittedCrossDomainPolicies: options.permittedCrossDomainPolicies !== false,
     referrerPolicy: options.referrerPolicy !== false,
     xssFilter: options.xssFilter !== false,
-    ...options,
+    ...definedOptions(options),
   };
 
   return async (ctx, next) => {
@@ -151,7 +152,7 @@ function setHSTS(ctx, options) {
     preload: false,
   };
 
-  const opts = typeof options === 'object' ? { ...defaults, ...options } : defaults;
+  const opts = typeof options === 'object' ? { ...defaults, ...definedOptions(options) } : defaults;
 
   let hstsHeader = `max-age=${opts.maxAge}`;
 
@@ -348,7 +349,7 @@ function xssProtection(options = {}) {
   const opts = {
     escapeHtml: options.escapeHtml !== false,
     escapeJson: options.escapeJson !== false,
-    ...options,
+    ...definedOptions(options),
   };
 
   return async (ctx, next) => {
@@ -426,7 +427,7 @@ function requestSizeLimit(options = {}) {
     limit: options.limit || 1024 * 1024, // 1MB
     message: options.message || 'Request too large',
     statusCode: options.statusCode || 413,
-    ...options,
+    ...definedOptions(options),
   };
 
   return async (ctx, next) => {

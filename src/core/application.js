@@ -16,6 +16,7 @@ const EventEmitter = require('events');
 const Context = require('./context');
 const Router = require('../router/router');
 const { createMiddleware } = require('./middleware');
+const { definedOptions } = require('../utils/defined-options');
 
 /**
  * Core Application class that extends EventEmitter to provide a web server framework
@@ -119,7 +120,7 @@ class Application extends EventEmitter {
       // Milliseconds close() waits for in-flight requests before it destroys
       // the remaining sockets.
       shutdownTimeout: 10000,
-      ...options,
+      ...definedOptions(options),
     };
 
     /**

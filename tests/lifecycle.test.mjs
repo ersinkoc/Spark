@@ -5,6 +5,13 @@ import { spark, serve, request, createApp, listen, delay } from './helpers.mjs';
 const timeouts = () => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
 
 describe('server lifecycle and graceful shutdown', () => {
+  it('keeps the localhost default when host is passed as undefined', async () => {
+    const app = createApp({ port: 0, host: undefined });
+    await new Promise((resolve) => app.listen(resolve));
+    expect(app.server.address().address).toBe('127.0.0.1');
+    await app.close();
+  });
+
   it('listen() accepts (callback), (port, callback) and (port, host, callback)', async () => {
     const a = createApp({ port: 0, host: '127.0.0.1' });
     await new Promise((resolve) => a.listen(resolve));
