@@ -69,6 +69,12 @@ app.listen(() => {
 ### Application
 The main Spark application class that handles server lifecycle, middleware, and routing.
 
+Errors thrown by your route handlers and middleware become an error response (`500` unless the
+error carries a 4xx/5xx `status`) and an `'error'` event on the app, which logs them by default.
+An `'error'` listener that throws is printed with `console.error`; the response and the other
+listeners are not affected. A cleanup handler that fails during `close()` is logged and the
+others still run.
+
 ### Router
 Advanced routing system with support for parameters, middleware, and nested routes.
 

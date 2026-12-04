@@ -619,7 +619,19 @@ class Application extends EventEmitter {
   async handleError(error, ctx) {
     // Only emit error event if not in test mode
     if (!process.env.TEST_MODE) {
-      this.emit('error', error, ctx);
+      // Each listener is called on its own: a failing one must not stop the
+      // others or keep the client from getting its error response.
+      const listeners = this.rawListeners('error');
+      if (listeners.length === 0) {
+        console.error('[@oxog/spark] Unhandled application error:', error);
+      }
+      for (const listener of listeners) {
+        try {
+          listener.call(this, error, ctx);
+        } catch (listenerError) {
+          console.error("[@oxog/spark] 'error' listener failed:", listenerError);
+        }
+      }
     }
 
     if (!ctx.responded) {

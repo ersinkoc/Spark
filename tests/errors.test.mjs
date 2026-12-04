@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import cluster from 'node:cluster';
 import { Readable } from 'node:stream';
 import {
@@ -248,5 +248,31 @@ describe('error handling', () => {
     const res = await request(port, { path: '/wrapped' });
     expect(res.status).toBe(409);
     expect(app.errors.length).toBe(2);
+  });
+});
+
+describe("a throwing 'error' listener", () => {
+  it('still sends the error response and is printed', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { port } = await serve((app) => {
+        app.on('error', () => {
+          throw new Error('listener failed');
+        });
+        app.get('/', () => {
+          throw new Error('route failed');
+        });
+      });
+
+      const res = await request(port);
+
+      expect(res.status).toBe(500);
+      expect(error).toHaveBeenCalledWith(
+        "[@oxog/spark] 'error' listener failed:",
+        expect.objectContaining({ message: 'listener failed' })
+      );
+    } finally {
+      error.mockRestore();
+    }
   });
 });
