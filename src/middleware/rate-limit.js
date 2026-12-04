@@ -178,7 +178,8 @@ function rateLimit(options = {}) {
       }
     } else {
       if (opts.onLimitReached) {
-        opts.onLimitReached(ctx, opts);
+        // Awaited so an async callback's rejection reaches the app error handler like a throw
+        await opts.onLimitReached(ctx, opts);
       }
 
       return opts.handler(ctx, opts, resetTime);

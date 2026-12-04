@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `rateLimit({ onLimitReached })` did not wait for an async callback, so one that rejected escaped as an
+  unhandled promise rejection while the client still got a 429, and the error never reached the app's
+  error handler or `'error'` event. The callback is now awaited, so a rejection is handled like a
+  synchronous throw (500 response and an `'error'` event).
+
 ## [1.4.3] - 2026-12-04
 
 ### Fixed

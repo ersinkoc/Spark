@@ -432,6 +432,33 @@ describe('rate limiting', () => {
     expect(reached).toEqual(['limit']);
   });
 
+  it('routes a rejecting async onLimitReached to the app error handler', async () => {
+    const unhandled = [];
+    const probe = (reason) => unhandled.push(reason);
+    process.on('unhandledRejection', probe);
+    try {
+      const { app, port } = await serve((app) => {
+        app.use(
+          rateLimit({
+            max: 1,
+            windowMs: 60000,
+            onLimitReached: async () => {
+              throw new Error('limit hook failed');
+            },
+          })
+        );
+        app.get('/', (ctx) => ctx.text('ok'));
+      });
+      expect((await request(port)).status).toBe(200);
+      expect((await request(port)).status).toBe(500);
+      await delay(20);
+      expect(app.errors.map((error) => error.message)).toEqual(['limit hook failed']);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', probe);
+    }
+  });
+
   it('MemoryStore evicts the least recently used key at maxKeys', async () => {
     const store = new rateLimit.MemoryStore({ maxKeys: 2 });
     await store.incr('a', 1000);
