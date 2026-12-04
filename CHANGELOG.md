@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-04
+
 ### Fixed
 - `rateLimit()`, `rateLimit.slowDown()` and `rateLimit.tokenBucket()` let an option passed as
   `undefined` replace its default, so `rateLimit({ max: config.max })` with the setting unset answered
