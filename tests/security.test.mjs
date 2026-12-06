@@ -236,6 +236,17 @@ describe('CORS', () => {
     expect(plain.text).toBe('route');
   });
 
+  it('maxAge: 0 sends Access-Control-Max-Age: 0 (no preflight caching), not the 1-day default', async () => {
+    const preflight = {
+      method: 'OPTIONS',
+      headers: { origin: 'https://a.example', 'access-control-request-method': 'GET' },
+    };
+    const zero = await corsApp({ origin: ['https://a.example'], maxAge: 0 });
+    expect((await request(zero.port, preflight)).headers['access-control-max-age']).toBe('0');
+    const unset = await corsApp({ origin: ['https://a.example'] });
+    expect((await request(unset.port, preflight)).headers['access-control-max-age']).toBe('86400');
+  });
+
   it('preflightContinue hands preflight requests to the application', async () => {
     const { port } = await corsApp({ origin: '*', preflightContinue: true });
     const res = await request(port, {

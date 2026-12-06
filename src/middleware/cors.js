@@ -33,7 +33,7 @@ function cors(options = {}) {
     allowedHeaders: options.allowedHeaders || ['Content-Type', 'Authorization'],
     exposedHeaders: options.exposedHeaders || [],
     credentials: options.credentials || false,
-    maxAge: options.maxAge || 86400,
+    maxAge: options.maxAge ?? 86400,
     preflightContinue: options.preflightContinue || false,
     optionsSuccessStatus: options.optionsSuccessStatus || 204,
   };
@@ -172,7 +172,7 @@ function handlePreflight(ctx, opts) {
     }
   }
 
-  if (opts.maxAge) {
+  if (opts.maxAge || opts.maxAge === 0) {
     ctx.set('Access-Control-Max-Age', opts.maxAge);
   }
 

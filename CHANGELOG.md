@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+
+- `cors({ maxAge: 0 })` sent `Access-Control-Max-Age: 86400` (the 1-day default) instead of `0`, so browsers cached preflight results the app asked them not to cache.
 - An app `'error'` listener that threw aborted the error handling of the request: the client's connection was reset instead of receiving the error response (`500`, or the error's 4xx/5xx status), and the `'error'` listeners registered after it were skipped. Each listener now runs on its own, a throwing one is printed with `console.error`, and the response is sent. With no `'error'` listener at all, the error is printed and the response is still sent (the connection used to be reset).
 
 ## [1.4.4] - 2026-12-04

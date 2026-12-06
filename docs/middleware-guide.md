@@ -230,7 +230,7 @@ const { static: staticFiles } = require('@oxog/spark');
 
 app.use('/public', staticFiles({
   root: './public',
-  maxAge: 86400000, // 1 day
+  maxAge: 86400, // 1 day (seconds)
   etag: true,
   lastModified: true,
   extensions: ['html', 'htm'],
